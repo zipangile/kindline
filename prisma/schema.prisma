@@ -18,7 +18,7 @@ model Organization {
   name                String       @default("Kindline Care Foundation")
   tier                String     @default("STARTER")
   featureOverrides    String?                  // per-org manual overrides, e.g. {"newsletter": true}
-  donationFeePercent  Decimal      @default(2.0)   // 2.0 / 1.5 / 1.0 by tier, editable per-org by superadmin
+  donationFeePercent  Float      @default(2.0)   // 2.0 / 1.5 / 1.0 by tier, editable per-org by superadmin
   volunteerCap        Int?         @default(15)    // 15 / 50 / null(unlimited) by tier
   newsletterSubCap    Int?         @default(0)     // 0 / 500 / null(unlimited) by tier
   volunteerSignupFee  Float        @default(0.0)   // volunteer signup fee (one-time fee)
