@@ -33,6 +33,10 @@ RUN export DATABASE_URL="file:./build.db" && \
     cp prisma/schema.prisma prisma/schema.prisma.original && \
     sed -i 's/provider = "postgresql"/provider = "sqlite"/' prisma/schema.prisma && \
     sed -i '/directUrl = env("DIRECT_URL")/d' prisma/schema.prisma && \
+    sed -i '/^enum /,/^}/d' prisma/schema.prisma && \
+    sed -i 's/PlanTier/String/g; s/UserRole/String/g; s/PostType/String/g' prisma/schema.prisma && \
+    sed -i 's/Json?/String?/g; s/ Json / String /g' prisma/schema.prisma && \
+    sed -i 's/@default(STARTER)/@default("STARTER")/; s/@default(GROWTH)/@default("GROWTH")/; s/@default(PRO)/@default("PRO")/; s/@default(DONOR)/@default("DONOR")/; s/@default(VOLUNTEER)/@default("VOLUNTEER")/; s/@default(ORG_ADMIN)/@default("ORG_ADMIN")/; s/@default(SUPERADMIN)/@default("SUPERADMIN")/; s/@default(STANDARD)/@default("STANDARD")/; s/@default(IMPACT_STORY)/@default("IMPACT_STORY")/' prisma/schema.prisma && \
     npx prisma generate && \
     npx prisma db push --accept-data-loss && \
     npm run build && \
