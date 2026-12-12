@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Donate — Kindline Care Foundation</title>
+<meta name="description" content="Donate to Kindline Care Foundation by mobile money — MTN, Airtel or Zamtel.">
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..700&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<div class="topbar"><div class="wrap">
+  <span><b>Love, Care, Share</b> — Mtendere, Lusaka &amp; Chibombo District</span>
+  <span>info@kindlinecare.org</span>
+</div></div>
+<nav><div class="wrap nav-in">
+  <a class="brand" href="index.html"><img src="logo.png" alt="Kindline Care Foundation logo">
+  <span>KINDLINE<small>Care Foundation</small></span></a>
+  <div class="nav-links" id="navLinks"><a href="index.html">Home</a><a href="about.html">About</a><a href="programmes.html">Programmes</a><a href="impact.html">Impact</a><a href="news.html">News</a><a href="get-involved.html">Get Involved</a><a href="contact.html">Contact</a></div>
+  <a class="btn btn-amber nav-cta" href="donate.html" style="padding:.68rem 1.6rem"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5S3.5 15.4 3.5 9.6A4.6 4.6 0 0 1 12 6a4.6 4.6 0 0 1 8.5 3.6c0 5.8-8.5 10.9-8.5 10.9z"/></svg> Donate</a>
+  <button class="burger" id="burger" aria-label="Menu"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></button>
+</div></nav>
+<header class="page-hero"><div class="wrap">
+  <div class="crumbs"><a href="index.html">Home</a> &nbsp;/&nbsp; Donate</div>
+  <h1>Give hope, <em>by mobile money.</em></h1><p>Your gift goes directly to children, women and communities in Lusaka and Chibombo District. Donate in under a minute with MTN, Airtel or Zamtel mobile money.</p>
+</div></header>
+<section>
+  <div class="wrap split" style="align-items:start">
+    <div class="reveal">
+      <span class="kicker">Your impact</span>
+      <h2 style="font-size:clamp(2rem,4vw,3rem);margin:1.1rem 0 1.2rem;color:var(--navy)">What your gift <em>does</em></h2>
+      <ul class="checks">
+        <li><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5L19.5 7"/></svg><div><b>K100</b> <span>— school materials for a learner for a term</span></div></li>
+        <li><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5L19.5 7"/></svg><div><b>K250</b> <span>— a uniform, shoes and bag for a child starting school</span></div></li>
+        <li><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5L19.5 7"/></svg><div><b>K500</b> <span>— seed capital contribution for a WESAP savings group</span></div></li>
+        <li><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5L19.5 7"/></svg><div><b>K1,000</b> <span>— a term of comprehensive support for one learner</span></div></li>
+      </ul>
+      <p style="color:var(--grey)">Prefer to partner as an organisation, or give another way? Write to <a href="mailto:partnerships@kindlinecare.org" style="color:var(--blue);font-weight:600">partnerships@kindlinecare.org</a>.</p>
+      <figure class="split-img" style="margin-top:2rem"><div class="frame"><img src="images/child-development.jpg" alt="Children supported by Kindline" style="height:320px"></div></figure>
+    </div>
+    <div class="form-card reveal">
+      <div class="err" id="don-error"></div>
+      <form id="donate-form">
+        <h3>Donate by mobile money</h3>
+        <p>Choose an amount, confirm your number, approve the prompt on your phone. Processed securely via Lenco.</p>
+        <div class="field"><label>Amount (ZMW)</label>
+          <div class="amount-opts">
+            <label class="amount-opt"><input type="radio" name="amount" value="100"><span>K100</span></label>
+            <label class="amount-opt"><input type="radio" name="amount" value="250" checked><span>K250</span></label>
+            <label class="amount-opt"><input type="radio" name="amount" value="500"><span>K500</span></label>
+            <label class="amount-opt"><input type="radio" name="amount" value="1000"><span>K1,000</span></label>
+          </div>
+          <input type="number" name="custom_amount" min="5" placeholder="Or enter your own amount (min K5)">
+        </div>
+        <div class="form-row">
+          <div class="field"><label>Your name</label><input name="name" placeholder="Full name"></div>
+          <div class="field"><label>Email (for receipt)</label><input type="email" name="email" placeholder="you@example.com"></div>
+        </div>
+        <div class="field"><label>Direct my gift to</label>
+          <select name="programme" id="donate-programme">
+            <option>Where most needed</option>
+          </select></div>
+        <div class="field"><label>Mobile money number <i>*</i></label>
+          <input required name="phone" placeholder="+260 9XX XXX XXX"></div>
+        <div class="field"><label>Operator</label>
+          <div class="op-row">
+            <label class="amount-opt"><input type="radio" name="operator" value="mtn" checked><span>MTN</span></label>
+            <label class="amount-opt"><input type="radio" name="operator" value="airtel"><span>Airtel</span></label>
+            <label class="amount-opt"><input type="radio" name="operator" value="zamtel"><span>Zamtel</span></label>
+          </div></div>
+        <button class="btn btn-amber" type="submit" id="don-btn" style="width:100%;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5S3.5 15.4 3.5 9.6A4.6 4.6 0 0 1 12 6a4.6 4.6 0 0 1 8.5 3.6c0 5.8-8.5 10.9-8.5 10.9z"/></svg> Donate now</button>
+        <p class="form-note">You'll receive a payment prompt on your phone — enter your PIN to approve. Kindline never sees your PIN.</p>
+      </form>
+      <div class="success-panel" id="don-waiting">
+        <div class="spinner"></div>
+        <h3>Check your phone</h3>
+        <p style="color:var(--grey)" id="don-waiting-msg">Approve the mobile money prompt to complete your gift. This page updates automatically.</p>
+      </div>
+      <div class="success-panel" id="don-success">
+        <div class="seal"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5S3.5 15.4 3.5 9.6A4.6 4.6 0 0 1 12 6a4.6 4.6 0 0 1 8.5 3.6c0 5.8-8.5 10.9-8.5 10.9z"/></svg></div>
+        <h3>Thank you for your kindness.</h3>
+        <p style="color:var(--grey)" id="don-success-msg">Your gift has been received and will go straight to work in the community.</p>
+        <a class="btn btn-blue" href="news.html" style="margin-top:1.4rem">See your impact <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer><div class="wrap">
+  <div class="foot-grid">
+    <div class="foot-brand">
+      <img src="logo.png" alt="Kindline Care Foundation">
+      <p>Kindline Care Foundation supports vulnerable children, women and communities in Lusaka and Chibombo District. Love, Care, Share.</p>
+    </div>
+    <div><h4>Explore</h4>
+      <a href="about.html">About us</a><a href="programmes.html">Programmes</a>
+      <a href="impact.html">Our impact</a><a href="news.html">News &amp; stories</a></div>
+    <div><h4>Get involved</h4>
+      <a href="donate.html">Donate</a><a href="get-involved.html">Volunteer</a>
+      <a href="contact.html">Partner with us</a><a href="admin.html">Admin sign in</a></div>
+    <div><h4>Stay in the loop</h4>
+      <p style="color:#a9c6d8;font-size:.94rem">Impact stories and programme updates, a few times a year. No spam.</p>
+      <form class="newsletter" id="newsletter-form">
+        <input type="email" name="email" required placeholder="Your email address">
+        <button class="btn btn-amber" type="submit" style="padding:.8rem 1.4rem">Join</button>
+      </form>
+      <p id="newsletter-msg" style="font-size:.88rem;margin-top:.7rem;color:#8fd18f"></p>
+    </div>
+  </div>
+  <div class="foot-bar">
+    <span>© <span id="yr"></span> Kindline Care Foundation · Lusaka, Zambia</span>
+    <span>info@kindlinecare.org · partnerships@kindlinecare.org</span>
+  </div>
+</div></footer>
+<script src="assets/main.js"></script>
+</body>
+</html>

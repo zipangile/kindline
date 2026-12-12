@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin — Kindline Care Foundation</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..700&family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+<style>
+.admin-wrap{padding:2.6rem 0 5rem}
+.stat-cards{display:grid;grid-template-columns:repeat(4,1fr);gap:1.2rem;margin-bottom:2.4rem}
+.stat-card{background:#fff;border:1px solid var(--line-soft);border-radius:12px;padding:1.6rem}
+.stat-card b{font-family:var(--serif);font-size:2.1rem;font-weight:600;display:block;line-height:1;color:var(--navy)}
+.stat-card small{font-family:var(--grot);font-size:.68rem;letter-spacing:.24em;text-transform:uppercase;color:var(--grey2);display:block;margin-top:.6rem}
+.stat-card.dark{background:var(--navy);border-color:var(--navy)}
+.stat-card.dark b{color:#fff}.stat-card.dark small{color:#a9c6d8}
+.tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin-bottom:1.6rem}
+.tab{padding:.62rem 1.2rem;border:1px solid var(--line);border-radius:999px;font-family:var(--grot);font-weight:600;font-size:.86rem;background:#fff;cursor:pointer;transition:.2s}
+.tab.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+.table-card{background:#fff;border:1px solid var(--line-soft);border-radius:12px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:760px}
+th{font-family:var(--grot);font-size:.68rem;letter-spacing:.22em;text-transform:uppercase;text-align:left;padding:1rem 1.2rem;background:var(--paper2);color:var(--grey);border-bottom:1px solid var(--line)}
+td{padding:1rem 1.2rem;border-bottom:1px solid var(--line-soft);font-size:.93rem;vertical-align:top}
+tr:last-child td{border-bottom:0}
+.badge{display:inline-block;padding:.26rem .75rem;border-radius:999px;font-family:var(--grot);font-size:.7rem;font-weight:600;letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--line);white-space:nowrap}
+.badge.successful,.badge.active{background:#e7f2e2;border-color:#b9d6ae;color:#2d5a22}
+.badge.new,.badge.pending{background:#fdf3dd;border-color:#e8d5a8;color:#7a5b14}
+.badge.failed,.badge.archived{background:#fbe9e4;border-color:#eec0b2;color:#8a3b22}
+.mini-btn{padding:.42rem .95rem;border:1px solid var(--line);border-radius:999px;background:#fff;font-family:var(--grot);font-weight:600;font-size:.8rem;cursor:pointer;transition:.2s}
+.mini-btn:hover{border-color:var(--blue);color:var(--blue)}
+.mini-btn.danger:hover{border-color:#c0392b;color:#c0392b}
+.login-card{max-width:440px;margin:6rem auto;background:#fff;border:1px solid var(--line);border-radius:14px;padding:2.8rem;box-shadow:0 30px 70px rgba(6,40,61,.1);text-align:center}
+.login-card img{width:72px;height:72px;object-fit:contain;margin:0 auto 1.4rem}
+.login-card h2{font-size:2rem;color:var(--navy);margin-bottom:.5rem}
+.login-card p{color:var(--grey);margin-bottom:2rem;font-size:.95rem}
+.notice{background:#fdf3dd;border:1px solid #e8d5a8;color:#7a5b14;border-radius:10px;padding:1rem 1.3rem;margin-bottom:2rem;font-size:.93rem}
+.editor{background:#fff;border:1px solid var(--line);border-radius:14px;padding:2.2rem;margin-bottom:1.8rem}
+.editor h3{font-size:1.5rem;color:var(--navy);margin-bottom:1.4rem}
+.thumb{width:74px;height:52px;object-fit:cover;border-radius:8px}
+@media(max-width:900px){.stat-cards{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<nav><div class="wrap nav-in">
+  <a class="brand" href="index.html"><img src="logo.png" alt="Kindline logo"><span>KINDLINE<small>Admin Dashboard</small></span></a>
+  <div style="display:flex;gap:.8rem;align-items:center">
+    <a class="btn btn-outline" href="index.html" style="padding:.62rem 1.3rem;font-size:.86rem">View site</a>
+    <button class="btn btn-blue" id="logout-btn" style="padding:.62rem 1.3rem;font-size:.86rem;display:none">Sign out</button>
+  </div>
+</div></nav>
+
+<div class="wrap">
+  <div class="login-card" id="login-view" style="display:none">
+    <img src="logo.png" alt="Kindline Care Foundation">
+    <h2>Admin sign in</h2>
+    <p>Donations, volunteers, content and messages for Kindline Care Foundation.</p>
+    <div class="err" id="login-error"></div>
+    <form id="login-form">
+      <div class="field" style="text-align:left"><label>Password</label>
+        <input type="password" name="password" required placeholder="Admin password" autocomplete="current-password"></div>
+      <button class="btn btn-blue" type="submit" style="width:100%;justify-content:center">Sign in</button>
+    </form>
+  </div>
+
+  <div class="admin-wrap" id="dash-view" style="display:none">
+    <span class="kicker">Kindline Care Foundation</span>
+    <h1 style="font-size:clamp(2.2rem,5vw,3.4rem);margin:1rem 0 2.2rem;color:var(--navy)">Admin <em>dashboard</em></h1>
+    <div class="notice" id="demo-notice" style="display:none">
+      <b>Demo donations mode.</b> Lenco is not connected yet — donations simulate approval for testing.
+      Set <code>LENCO_SECRET_KEY</code> and <code>LENCO_WEBHOOK_SECRET</code> on Fly to accept real gifts.
+    </div>
+    <div class="stat-cards">
+      <div class="stat-card dark"><b id="st-donations-zmw">—</b><small>Donations received</small></div>
+      <div class="stat-card"><b id="st-volunteers">—</b><small>Volunteers</small></div>
+      <div class="stat-card"><b id="st-messages">—</b><small>Messages</small></div>
+      <div class="stat-card"><b id="st-subscribers">—</b><small>Newsletter subscribers</small></div>
+    </div>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-tab="donations">Donations</button>
+      <button class="tab" data-tab="volunteers">Volunteers</button>
+      <button class="tab" data-tab="messages">Inbox</button>
+      <button class="tab" data-tab="programmes">Programmes</button>
+      <button class="tab" data-tab="posts">News &amp; Blog</button>
+      <button class="tab" data-tab="impact-stats">Impact stats</button>
+      <button class="tab" data-tab="subscribers">Subscribers</button>
+    </div>
+    <div id="tab-content"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var fmt = function (n) { return 'K' + Number(n || 0).toLocaleString('en-ZM'); };
+  var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var state = { tab: 'donations' };
+
+  function api(path, opts) {
+    return fetch(path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error(j.error || ('Request failed (' + r.status + ')'));
+        return j;
+      });
+    });
+  }
+  function badge(s) { return '<span class="badge ' + esc(s) + '">' + esc(String(s).replace(/_/g, ' ')) + '</span>'; }
+  function table(headers, rows) {
+    return '<div class="table-card"><table><thead><tr>' +
+      headers.map(function (h) { return '<th>' + h + '</th>'; }).join('') +
+      '</tr></thead><tbody>' + (rows || '<tr><td colspan="' + headers.length +
+      '" style="text-align:center;color:var(--grey2);padding:2.4rem">Nothing here yet.</td></tr>') +
+      '</tbody></table></div>';
+  }
+
+  function showLogin() {
+    document.getElementById('login-view').style.display = '';
+    document.getElementById('dash-view').style.display = 'none';
+    document.getElementById('logout-btn').style.display = 'none';
+  }
+  function showDash() {
+    document.getElementById('login-view').style.display = 'none';
+    document.getElementById('dash-view').style.display = '';
+    document.getElementById('logout-btn').style.display = '';
+    loadStats(); loadTab();
+  }
+  document.getElementById('login-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    api('/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: new FormData(e.target).get('password') }) })
+      .then(showDash)
+      .catch(function (err) {
+        var b = document.getElementById('login-error');
+        b.textContent = err.message; b.classList.add('show');
+      });
+  });
+  document.getElementById('logout-btn').addEventListener('click', function () {
+    api('/api/admin/logout', { method: 'POST' }).then(showLogin);
+  });
+
+  function loadStats() {
+    api('/api/admin/stats').then(function (s) {
+      document.getElementById('st-donations-zmw').textContent = fmt(s.donations_zmw);
+      document.getElementById('st-volunteers').textContent = s.volunteers + (s.new_volunteers ? ' (' + s.new_volunteers + ' new)' : '');
+      document.getElementById('st-messages').textContent = s.messages + (s.new_messages ? ' (' + s.new_messages + ' new)' : '');
+      document.getElementById('st-subscribers').textContent = s.subscribers;
+      document.getElementById('demo-notice').style.display = s.demo_payments ? '' : 'none';
+    }).catch(function () {});
+  }
+
+  document.getElementById('tabs').addEventListener('click', function (e) {
+    if (!e.target.dataset.tab) return;
+    document.querySelectorAll('#tabs .tab').forEach(function (t) { t.classList.remove('on'); });
+    e.target.classList.add('on');
+    state.tab = e.target.dataset.tab;
+    loadTab();
+  });
+
+  function statusSelect(kind, id, current, options) {
+    return '<select data-status-kind="' + kind + '" data-id="' + id + '" style="width:auto;padding:.45rem .8rem;font-size:.85rem">' +
+      options.map(function (o) {
+        return '<option value="' + o + '"' + (o === current ? ' selected' : '') + '>' + o + '</option>';
+      }).join('') + '</select>';
+  }
+
+  function loadTab() {
+    var box = document.getElementById('tab-content');
+    box.innerHTML = '<p style="color:var(--grey2);padding:2rem 0">Loading…</p>';
+    var t = state.tab;
+    if (t === 'donations') {
+      api('/api/admin/donations').then(function (j) {
+        box.innerHTML = table(['Donor', 'Amount', 'Directed to', 'Method', 'Status', 'Date'],
+          j.donations.map(function (d) {
+            return '<tr><td><b>' + esc(d.donor_name) + '</b><br><small style="color:var(--grey2)">' +
+              esc(d.reference) + ' · ' + esc(d.donor_phone || '') + '</small></td>' +
+              '<td><b>' + fmt(d.amount_zmw) + '</b></td><td>' + esc(d.programme || '') + '</td>' +
+              '<td>' + esc(d.provider === 'demo' ? 'Demo' : 'Lenco') + '</td><td>' + badge(d.status) + '</td>' +
+              '<td>' + new Date(d.created_at).toLocaleString('en-ZM') + '</td></tr>';
+          }).join(''));
+      });
+    } else if (t === 'volunteers') {
+      api('/api/admin/volunteers').then(function (j) {
+        box.innerHTML = table(['Volunteer', 'Contact', 'Area', 'Message', 'Status', 'Signed up'],
+          j.volunteers.map(function (v) {
+            return '<tr><td><b>' + esc(v.name) + '</b></td><td>' + esc(v.email) + '<br>' + esc(v.phone || '') +
+              '</td><td>' + esc(v.area || '') + '</td><td style="max-width:300px">' + esc(v.message || '') +
+              '</td><td>' + statusSelect('volunteers', v.id, v.status, ['new', 'contacted', 'active', 'archived']) +
+              '</td><td>' + new Date(v.created_at).toLocaleDateString('en-ZM') + '</td></tr>';
+          }).join(''));
+        wireStatus(box);
+      });
+    } else if (t === 'messages') {
+      api('/api/admin/messages').then(function (j) {
+        box.innerHTML = table(['From', 'Subject', 'Message', 'Status', 'Received'],
+          j.messages.map(function (m) {
+            return '<tr><td><b>' + esc(m.name) + '</b><br><small style="color:var(--grey2)">' + esc(m.email) +
+              '</small></td><td>' + esc(m.subject || '') + '</td><td style="max-width:380px">' + esc(m.body) +
+              '</td><td>' + statusSelect('messages', m.id, m.status, ['new', 'read', 'archived']) +
+              '</td><td>' + new Date(m.created_at).toLocaleString('en-ZM') + '</td></tr>';
+          }).join(''));
+        wireStatus(box);
+      });
+    } else if (t === 'subscribers') {
+      api('/api/admin/subscribers').then(function (j) {
+        box.innerHTML = table(['Email', 'Subscribed'],
+          j.subscribers.map(function (s) {
+            return '<tr><td>' + esc(s.email) + '</td><td>' + new Date(s.created_at).toLocaleDateString('en-ZM') + '</td></tr>';
+          }).join(''));
+      });
+    } else {
+      loadCrud(t);
+    }
+  }
+  function wireStatus(box) {
+    box.querySelectorAll('select[data-status-kind]').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        api('/api/admin/' + sel.dataset.statusKind + '/' + sel.dataset.id, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: sel.value }),
+        }).then(loadStats).catch(function (e) { alert(e.message); });
+      });
+    });
+  }
+
+  // ---- CRUD editors (programmes / posts / impact-stats) ----
+  var CRUD_FIELDS = {
+    'programmes': [
+      ['title', 'Title', 'text'], ['summary', 'Summary', 'textarea'], ['body', 'Full description', 'textarea'],
+      ['image', 'Image', 'image'], ['sort', 'Sort order', 'number'], ['published', 'Published', 'checkbox']],
+    'posts': [
+      ['type', 'Type (news or blog)', 'text'], ['title', 'Title', 'text'], ['excerpt', 'Excerpt', 'textarea'],
+      ['body', 'Body (blank line = new paragraph)', 'textarea'], ['image', 'Image', 'image'],
+      ['published', 'Published', 'checkbox']],
+    'impact-stats': [
+      ['value', 'Value (e.g. 500+)', 'text'], ['label', 'Label', 'text'], ['sort', 'Sort order', 'number']],
+  };
+  function loadCrud(kind) {
+    var box = document.getElementById('tab-content');
+    api('/api/admin/' + kind).then(function (j) {
+      var fields = CRUD_FIELDS[kind];
+      var editorHtml = '<div class="editor" id="editor" style="display:none"><h3 id="editor-title">Edit</h3>' +
+        '<form id="editor-form">' + fields.map(function (f) {
+          if (f[2] === 'textarea') return '<div class="field"><label>' + f[1] + '</label><textarea name="' + f[0] + '" rows="4"></textarea></div>';
+          if (f[2] === 'checkbox') return '<div class="field"><label style="text-transform:none;letter-spacing:0;font-size:.95rem"><input type="checkbox" name="' + f[0] + '" style="width:auto;margin-right:.5rem">' + f[1] + '</label></div>';
+          if (f[2] === 'image') return '<div class="field"><label>' + f[1] + '</label>' +
+            '<input type="text" name="image" placeholder="images/volunteers.jpg or upload →" style="margin-bottom:.6rem">' +
+            '<input type="file" id="image-file" accept="image/png,image/jpeg,image/webp"></div>';
+          return '<div class="field"><label>' + f[1] + '</label><input type="' + f[2] + '" name="' + f[0] + '"></div>';
+        }).join('') +
+        '<div style="display:flex;gap:.8rem"><button class="btn btn-blue" type="submit">Save</button>' +
+        '<button class="btn btn-outline" type="button" id="editor-cancel">Cancel</button></div></form></div>';
+      var rows = j.items.map(function (it) {
+        var title = it.title || (it.value + ' — ' + it.label);
+        return '<tr><td>' + (it.image ? '<img class="thumb" src="' + esc(it.image) + '">' : '') +
+          '</td><td><b>' + esc(title) + '</b>' + (it.type ? '<br><small style="color:var(--grey2)">' + esc(it.type) + '</small>' : '') +
+          '</td><td>' + (it.published === undefined ? '' : badge(it.published ? 'active' : 'archived')) +
+          '</td><td style="white-space:nowrap"><button class="mini-btn" data-edit="' + it.id + '">Edit</button> ' +
+          '<button class="mini-btn danger" data-del="' + it.id + '">Delete</button></td></tr>';
+      }).join('');
+      box.innerHTML = '<div style="margin-bottom:1.4rem"><button class="btn btn-blue" id="add-new" style="padding:.7rem 1.6rem">+ Add new</button></div>' +
+        editorHtml + table(['', 'Item', 'State', 'Actions'], rows);
+
+      var editingId = null;
+      var form = document.getElementById('editor-form');
+      function openEditor(item) {
+        editingId = item ? item.id : null;
+        document.getElementById('editor-title').textContent = item ? 'Edit item' : 'Add new item';
+        fields.forEach(function (f) {
+          var el = form.elements[f[0]];
+          if (!el) return;
+          if (f[2] === 'checkbox') el.checked = item ? !!item[f[0]] : true;
+          else el.value = item && item[f[0]] != null ? item[f[0]] : '';
+        });
+        document.getElementById('editor').style.display = '';
+        document.getElementById('editor').scrollIntoView({ behavior: 'smooth' });
+      }
+      document.getElementById('add-new').addEventListener('click', function () { openEditor(null); });
+      document.getElementById('editor-cancel').addEventListener('click', function () {
+        document.getElementById('editor').style.display = 'none';
+      });
+      box.querySelectorAll('[data-edit]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          openEditor(j.items.find(function (i) { return i.id == btn.dataset.edit; }));
+        });
+      });
+      box.querySelectorAll('[data-del]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (!confirm('Delete this item permanently?')) return;
+          api('/api/admin/' + kind + '/' + btn.dataset.del, { method: 'DELETE' })
+            .then(loadTab).catch(function (e) { alert(e.message); });
+        });
+      });
+      var fileInput = document.getElementById('image-file');
+      if (fileInput) fileInput.addEventListener('change', function () {
+        var file = fileInput.files[0];
+        if (!file) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          api('/api/admin/upload', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ data: reader.result }) })
+            .then(function (r) { form.elements.image.value = r.url; })
+            .catch(function (e) { alert(e.message); });
+        };
+        reader.readAsDataURL(file);
+      });
+      form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        var body = {};
+        fields.forEach(function (f) {
+          var el = form.elements[f[0]];
+          if (!el) return;
+          if (f[2] === 'checkbox') body[f[0]] = el.checked ? 1 : 0;
+          else if (f[2] === 'number') body[f[0]] = Number(el.value) || 0;
+          else body[f[0]] = el.value;
+        });
+        var req = editingId
+          ? api('/api/admin/' + kind + '/' + editingId, { method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+          : api('/api/admin/' + kind, { method: 'POST',
+              headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        req.then(loadTab).catch(function (err) { alert(err.message); });
+      });
+    }).catch(function (e) { box.innerHTML = '<p style="color:#8a3b22">' + esc(e.message) + '</p>'; });
+  }
+
+  api('/api/admin/stats').then(showDash).catch(showLogin);
+})();
+</script>
+</body>
+</html>
