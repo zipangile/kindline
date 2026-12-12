@@ -1,28 +1,7 @@
-import { NextResponse } from 'next/server'
-// The client you created from the Server-Side Auth instructions
-import { createClient } from '@/utils/supabase/server'
+import { NextResponse } from 'next/server';
 
+// Local auth has no email-confirmation callback; send users to the dashboard.
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url)
-  const code = searchParams.get('code')
-  // if "next" is in search params, use it as the redirection URL
-  let next = searchParams.get('next') ?? '/dashboard'
-
-  // Security: Validate "next" to prevent Open Redirect
-  // Must start with / and not //
-  if (!next.startsWith('/') || next.startsWith('//')) {
-    next = '/dashboard'
-  }
-
-  if (code) {
-    const supabase = await createClient()
-    const { error } = await supabase.auth.exchangeCodeForSession(code)
-    if (!error) {
-      // Security: Use origin instead of x-forwarded-host to prevent Host Header Injection
-      return NextResponse.redirect(`${origin}${next}`)
-    }
-  }
-
-  // return the user to an error page with instructions
-  return NextResponse.redirect(`${origin}/auth/auth-code-error`)
+  const { origin } = new URL(request.url);
+  return NextResponse.redirect(`${origin}/dashboard`);
 }

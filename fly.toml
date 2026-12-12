@@ -4,6 +4,7 @@ primary_region = 'jnb'
 [env]
   PORT = '3000'
   DATA_DIR = '/data'
+  DATABASE_URL = 'file:/data/kindline.db'
 
 [http_service]
   internal_port = 3000
@@ -18,4 +19,4 @@ primary_region = 'jnb'
 
 [[vm]]
   size = 'shared-cpu-1x'
-  memory = '512mb'
+  memory = '1gb'

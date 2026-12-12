@@ -6,34 +6,18 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider = "sqlite"
   url      = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
 }
 
-enum PlanTier {
-  STARTER
-  GROWTH
-  PRO
-}
 
-enum UserRole {
-  DONOR
-  VOLUNTEER
-  ORG_ADMIN
-  SUPERADMIN
-}
 
-enum PostType {
-  STANDARD
-  IMPACT_STORY
-}
 
 model Organization {
   id                  String       @id @default(cuid())
   name                String       @default("Kindline Care Foundation")
-  tier                PlanTier     @default(STARTER)
-  featureOverrides    Json?                  // per-org manual overrides, e.g. {"newsletter": true}
+  tier                String     @default("STARTER")
+  featureOverrides    String?                  // per-org manual overrides, e.g. {"newsletter": true}
   donationFeePercent  Decimal      @default(2.0)   // 2.0 / 1.5 / 1.0 by tier, editable per-org by superadmin
   volunteerCap        Int?         @default(15)    // 15 / 50 / null(unlimited) by tier
   newsletterSubCap    Int?         @default(0)     // 0 / 500 / null(unlimited) by tier
@@ -44,9 +28,11 @@ model Organization {
 
 model User {
   id             String   @id @default(cuid())
-  supabaseUserId String   @unique
+  supabaseUserId String   @unique @default(cuid())
   email          String   @unique
-  role           UserRole @default(DONOR)
+  name           String?
+  passwordHash   String?
+  role           String @default("DONOR")
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 }
@@ -67,7 +53,7 @@ model Post {
   title       String
   slug        String    @unique
   body        String
-  type        PostType  @default(STANDARD)
+  type        String  @default("STANDARD")
   featured    Boolean   @default(false)
   image       String?
   publishedAt DateTime?

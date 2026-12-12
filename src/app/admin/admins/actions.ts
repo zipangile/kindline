@@ -3,54 +3,20 @@
 import prisma from '@/lib/prisma';
 import { revalidatePath } from 'next/cache';
 import { checkAdmin } from '@/lib/auth-utils';
-import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { isValidEmail, SECURITY_LIMITS } from '@/lib/security';
 
 export type AdminRole = 'SUPER_ADMIN' | 'CONTENT_EDITOR' | 'FINANCIAL_ADMIN' | 'VOLUNTEER_COORD';
 
-// Helper to get Supabase Admin client
-const getSupabaseAdmin = () => {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-  if (!serviceKey) {
-    console.warn('SUPABASE_SERVICE_ROLE_KEY not found. Metadata sync will fail.');
-    return null;
-  }
-
-  return createSupabaseClient(url, serviceKey, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false
-    }
-  });
-};
-
+// Local auth: ManagedAdmin is the source of truth for admin roles;
+// mirror the role onto the User record for dashboard display.
 async function syncUserRole(email: string, role: AdminRole | null) {
-  const adminClient = getSupabaseAdmin();
-  if (!adminClient) return;
-
-  // 1. Find user by email
-  const { data: { users }, error: listError } = await adminClient.auth.admin.listUsers();
-  if (listError) {
-    console.error('Error listing users:', listError);
-    return;
-  }
-
-  const user = users.find(u => u.email === email);
-  if (!user) {
-    console.log(`User with email ${email} not found in Supabase Auth yet.`);
-    return;
-  }
-
-  // 2. Update app_metadata
-  const { error: updateError } = await adminClient.auth.admin.updateUserById(
-    user.id,
-    { app_metadata: { role: role || 'USER' } }
-  );
-
-  if (updateError) {
-    console.error('Error updating user metadata:', updateError);
+  try {
+    await prisma.user.updateMany({
+      where: { email },
+      data: { role: role === 'SUPER_ADMIN' ? 'SUPERADMIN' : role ? 'ORG_ADMIN' : 'DONOR' },
+    });
+  } catch (err) {
+    console.error('Error syncing user role:', err);
   }
 }
 

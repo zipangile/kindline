@@ -5,7 +5,7 @@ import { registerVolunteer } from './actions';
 import { Button } from '@/components/ui/Button';
 import Link from 'next/link';
 import { createClient } from '@/utils/supabase/client';
-import { User } from '@supabase/supabase-js';
+import type { User } from '@/utils/supabase/client';
 
 const supabase = createClient();
 
