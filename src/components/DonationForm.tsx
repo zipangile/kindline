@@ -30,7 +30,7 @@ declare global {
 
 export default function DonationForm({ settings, recurringDonationsEnabled = false }: { settings: { lencoPublic?: string; lencoBaseUrl?: string; lencoName?: string; flutterwavePublic?: string; flutterwavePlanZMW?: string; flutterwavePlanUSD?: string }; recurringDonationsEnabled?: boolean }) {
   const [userId, setUserId] = useState<string | null>(null);
-  const [amount, setAmount] = useState('500');
+  const [amount, setAmount] = useState('50');
   const [currency, setCurrency] = useState('ZMW');
   const [method, setMethod] = useState('flutterwave');
   const [frequency, setFrequency] = useState('one-time');
@@ -238,9 +238,10 @@ export default function DonationForm({ settings, recurringDonationsEnabled = fal
           </div>
 
           <div>
-            <label className="block text-sm font-bold text-gray-900 dark:text-gray-100 mb-4 uppercase tracking-wide">Donation Amount</label>
+            <label className="block text-sm font-bold text-gray-900 dark:text-gray-100 mb-2 uppercase tracking-wide">Donation Amount</label>
+            <p className="text-sm text-gray-500 dark:text-gray-400 font-medium mb-4">Every amount helps — {currency === 'ZMW' ? 'K10, K20, K30' : 'small gifts'} are welcome. Choose an amount below or enter your own.</p>
             <div className="flex gap-3 flex-wrap">
-              {(currency === 'ZMW' ? ['500', '1000', '1500'] : ['25', '50', '80']).map((val) => (
+              {(currency === 'ZMW' ? ['10', '20', '30', '50', '100', '500'] : ['5', '10', '25', '50', '80']).map((val) => (
                 <button
                   key={val}
                   onClick={() => setAmount(val)}
@@ -271,9 +272,9 @@ export default function DonationForm({ settings, recurringDonationsEnabled = fal
                     const newCurrency = e.target.value;
                     setCurrency(newCurrency);
                     if (newCurrency === 'ZMW') {
-                      setAmount('500');
+                      setAmount('50');
                     } else {
-                      setAmount('25');
+                      setAmount('10');
                     }
                     if (newCurrency !== 'ZMW' && newCurrency !== 'USD') setMethod('flutterwave');
                 }}

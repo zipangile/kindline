@@ -12,7 +12,7 @@ const Footer = ({ logoUrl }: FooterProps) => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
           <div className="col-span-1 md:col-span-1">
-            <div className="mb-4 relative h-16">
+            <div className="mb-4 relative h-24 w-64">
               <Image src={logoUrl || "/logo.png"} alt="Kindline Care Foundation" fill className="object-contain brightness-0 invert" />
             </div>
             <p className="text-gray-300 text-sm leading-relaxed mb-6">
@@ -72,7 +72,7 @@ const Footer = ({ logoUrl }: FooterProps) => {
 
         <div className="mt-16 pt-8 border-t border-gray-800 text-center text-sm text-gray-400">
           <p>&copy; {new Date().getFullYear()} Kindline Care Foundation. All rights reserved.</p>
-          <p className="mt-2 font-medium text-gray-500">A Registered Non-Profit Organisation . <span className="text-brand-blue">My care. Your care. Our care.</span></p>
+          <p className="mt-2 font-medium text-gray-500">Kindline Care Foundation — a registered non-profit. <span className="text-brand-blue">My care. Your care. Our care.</span></p>
         </div>
       </div>
     </footer>

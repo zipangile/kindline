@@ -50,10 +50,6 @@ export default function ContactPage() {
                         <p className="text-sm font-bold text-brand-blue uppercase tracking-wider mb-1">General Enquiries</p>
                         <p className="text-gray-700 font-medium">info@kindlinecare.org</p>
                       </div>
-                      <div>
-                        <p className="text-sm font-bold text-brand-blue uppercase tracking-wider mb-1">Partnerships & Donations</p>
-                        <p className="text-gray-700 font-medium">partnerships@kindlinecare.org</p>
-                      </div>
                     </div>
                   </div>
                 </div>
@@ -77,7 +73,7 @@ export default function ContactPage() {
                     <h3 className="text-xl font-bold text-gray-900 mb-2">Our Location</h3>
                     <div className="space-y-2 text-gray-700 font-medium">
                       <p>Mtendere, Lusaka, Zambia</p>
-                      <p className="text-sm text-gray-500 italic">Service Area: 10 Miles, Chibombo District, Central Province</p>
+                      <p className="text-sm text-gray-500 italic">Service Area: Chibombo District, Central Province</p>
                     </div>
                   </div>
                 </div>

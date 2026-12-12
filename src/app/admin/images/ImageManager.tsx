@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
-import { updateSiteImage, uploadImage } from './actions';
+import { updateSiteImage, uploadImage, deleteSiteImage } from './actions';
 import { Loader2 } from 'lucide-react';
 import Image from 'next/image';
 
@@ -18,9 +18,10 @@ interface ImageCardProps {
   existing: SiteImage | undefined;
   uploading: boolean;
   onUpload: (key: string, file: File, alt: string) => Promise<void>;
+  onRemove: (key: string) => Promise<void>;
 }
 
-function ImageCard({ item, existing, uploading, onUpload }: ImageCardProps) {
+function ImageCard({ item, existing, uploading, onUpload, onRemove }: ImageCardProps) {
   const [alt, setAlt] = useState(existing?.alt || '');
 
   return (
@@ -68,8 +69,19 @@ function ImageCard({ item, existing, uploading, onUpload }: ImageCardProps) {
               fill
               className="object-cover"
             />
-            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+            <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col items-center justify-center gap-2">
                <p className="text-white text-xs font-mono truncate px-4">{existing.url}</p>
+               <button
+                 type="button"
+                 onClick={async () => {
+                   if (confirm(`Remove the ${item.label}? The site will fall back to its default image.`)) {
+                     await onRemove(item.key);
+                   }
+                 }}
+                 className="bg-red-600 text-white text-sm font-semibold px-4 py-2 rounded-full hover:bg-red-700"
+               >
+                 Remove photo
+               </button>
             </div>
           </div>
         )}
@@ -83,7 +95,7 @@ export default function ImageManager({ initialImages }: { initialImages: SiteIma
   const [uploading, setUploading] = useState<string | null>(null);
 
   const imageKeys = [
-    { key: 'logo', label: 'Organization Logo' },
+    { key: 'logo', label: 'Foundation Logo' },
     { key: 'homepage_hero', label: 'Homepage Hero Image' },
     { key: 'about_snapshot', label: 'About Section Image' },
     { key: 'donation_hero', label: 'Donation Page Hero' },
@@ -91,6 +103,12 @@ export default function ImageManager({ initialImages }: { initialImages: SiteIma
     { key: 'wesap_group', label: 'WESAP Group Photo' },
     { key: 'volunteers_action', label: 'Volunteers in Action' },
     { key: 'volunteer_action', label: 'Volunteer Page Feature Image' },
+    { key: 'partner_1', label: 'Partner Logo 1' },
+    { key: 'partner_2', label: 'Partner Logo 2' },
+    { key: 'partner_3', label: 'Partner Logo 3' },
+    { key: 'partner_4', label: 'Partner Logo 4' },
+    { key: 'partner_5', label: 'Partner Logo 5' },
+    { key: 'partner_6', label: 'Partner Logo 6' },
   ];
 
   const handleUpload = async (key: string, file: File, alt: string) => {
@@ -121,10 +139,21 @@ export default function ImageManager({ initialImages }: { initialImages: SiteIma
     }
   };
 
+  const handleRemove = async (key: string) => {
+    try {
+      await deleteSiteImage(key);
+      setImages(prev => prev.filter(img => img.key !== key));
+      alert('Photo removed. The site now uses its default image for this slot.');
+    } catch (error) {
+      console.error(error);
+      alert(error instanceof Error ? error.message : 'Failed to remove photo.');
+    }
+  };
+
   return (
     <div className="space-y-8">
       <h1 className="text-2xl font-bold text-gray-900">Manage Website Images</h1>
-      <p className="text-gray-600">Upload images directly to Supabase storage to be used across the site.</p>
+      <p className="text-gray-600">Upload images to be used across the site. Changes appear immediately; use Remove photo to clear a slot back to its default.</p>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
         {imageKeys.map((item) => (
@@ -134,6 +163,7 @@ export default function ImageManager({ initialImages }: { initialImages: SiteIma
             existing={images.find(img => img.key === item.key)}
             uploading={uploading === item.key}
             onUpload={handleUpload}
+            onRemove={handleRemove}
           />
         ))}
       </div>

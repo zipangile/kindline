@@ -23,8 +23,18 @@ export async function updateSiteImage(key: string, url: string, alt?: string) {
     create: { key, url, alt },
   });
 
+  revalidatePath('/', 'layout');
+  revalidatePath('/about');
+  revalidatePath('/contact');
+  revalidatePath('/admin/images');
+}
+
+export async function deleteSiteImage(key: string) {
+  await checkAdmin('CONTENT_EDITOR');
+  await prisma.siteImage.deleteMany({ where: { key } });
   revalidatePath('/');
   revalidatePath('/about');
+  revalidatePath('/contact');
   revalidatePath('/admin/images');
 }
 
