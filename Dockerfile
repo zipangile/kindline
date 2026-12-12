@@ -20,7 +20,7 @@ RUN export DATABASE_URL="file:./build.db" && \
     npm run build
 
 FROM base AS runner
-RUN apk add --no-cache openssl
+RUN apk add --no-cache openssl su-exec
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -42,6 +42,5 @@ COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder /app/node_modules/prisma ./node_modules/prisma
 
-USER nextjs
 EXPOSE 3000
-CMD ["sh", "-c", "mkdir -p /data/uploads && npx prisma db push --accept-data-loss --skip-generate && node scripts/seed-admin.mjs && node server.js"]
+CMD ["sh", "scripts/entrypoint.sh"]
