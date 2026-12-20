@@ -17,8 +17,24 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://kindlinecare.org"),
   title: "Kindline Care Foundation",
   description: "Restoring dignity and creating opportunity for orphans, vulnerable children, and widows.",
+  openGraph: {
+    type: "website",
+    siteName: "Kindline Care Foundation",
+    locale: "en_ZM",
+    url: "https://kindlinecare.org",
+    title: "Kindline Care Foundation",
+    description: "Restoring dignity and creating opportunity for orphans, vulnerable children, and widows.",
+    images: [{ url: "/og-image.jpg", width: 1200, height: 630, alt: "Kindline Care Foundation — Restoring dignity. Creating opportunity." }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Kindline Care Foundation",
+    description: "Restoring dignity and creating opportunity for orphans, vulnerable children, and widows.",
+    images: ["/og-image.jpg"],
+  },
 };
 
 export default async function RootLayout(props: {
