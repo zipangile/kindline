@@ -44,7 +44,7 @@ export function NewsletterSubscribeForm() {
         <Button type="submit" disabled={status === 'loading'}>
           {status === 'loading' ? 'Subscribing...' : 'Subscribe'}
         </Button>
-      </form>
+      <p className="mt-2 text-xs text-gray-500">Only with your consent — unsubscribe any time. See our <a href="/privacy" className="underline">privacy notice</a>.</p></form>
       {status === 'error' && (
         <p className="text-red-600 text-sm mt-2 text-center">Something went wrong. Please try again.</p>
       )}

@@ -73,13 +73,8 @@ export async function POST(request: Request) {
               }
             });
 
-            // Add to subscribers for nurture sequence
             try {
-              await prisma.subscriber.upsert({
-                where: { email: customer.email },
-                update: { status: 'active', name: customer.name },
-                create: { email: customer.email, name: customer.name },
-              });
+              // Donors are NOT added to the newsletter list: marketing requires separate consent (see /privacy).
 
               // Send transactional emails using shared utility
               await sendDonationEmails({
@@ -151,13 +146,8 @@ export async function POST(request: Request) {
               }
             });
 
-            // Add to subscribers for nurture sequence
             try {
-              await prisma.subscriber.upsert({
-                where: { email: customer.email },
-                update: { status: 'active', name: customer.name },
-                create: { email: customer.email, name: customer.name },
-              });
+              // Donors are NOT added to the newsletter list: marketing requires separate consent (see /privacy).
 
               // Send transactional emails using shared utility
               await sendDonationEmails({

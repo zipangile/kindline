@@ -98,12 +98,7 @@ export async function POST(request: Request) {
             supabaseUserId: finalDonation.supabaseUserId
           }).catch(e => console.error('[Lenco Webhook] Email sending failed:', e));
 
-          // Add to subscribers
-          await prisma.subscriber.upsert({
-            where: { email: finalDonation.donorEmail },
-            update: { status: 'active', name: finalDonation.donorName },
-            create: { email: finalDonation.donorEmail, name: finalDonation.donorName },
-          }).catch(e => console.error('[Lenco Webhook] Subscriber upsert failed:', e));
+            // Donors are NOT added to the newsletter list: marketing requires separate consent (see /privacy).
         }
       } else {
         console.log(`[Lenco Webhook] Donation already exists for reference: ${reference}`);

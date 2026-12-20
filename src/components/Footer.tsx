@@ -46,6 +46,7 @@ const Footer = ({ logoUrl }: FooterProps) => {
               <li><Link href="/news" className="hover:text-brand-blue transition-colors">News</Link></li>
               <li><Link href="/volunteer" className="hover:text-brand-blue transition-colors">Volunteer</Link></li>
               <li><Link href="/contact" className="hover:text-brand-blue transition-colors">Contact</Link></li>
+              <li><Link href="/privacy" className="hover:text-brand-blue transition-colors">Privacy Notice</Link></li>
             </ul>
           </div>
 

@@ -341,6 +341,7 @@ export default function DonationForm({ settings, recurringDonationsEnabled = fal
             <Heart className="mr-2 h-6 w-6" /> {frequency === 'monthly' ? 'Subscribe' : 'Donate'} {currency} {amount}
           </Button>
 
+          <p className="text-center text-xs text-gray-500">Your details are shared with our payment processor (Lenco/Flutterwave) to process this gift; donating does not subscribe you to our newsletter. See our <a href="/privacy" className="underline">privacy notice</a>.</p>
           <p className="text-center text-sm text-gray-500 dark:text-gray-400 font-medium">
             Secure payment powered by <span className="text-brand-blue font-bold">{method === 'flutterwave' ? 'Flutterwave' : 'Lenco'}</span>
           </p>

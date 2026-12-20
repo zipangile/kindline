@@ -73,7 +73,7 @@ export async function sendNewsletter(formData: FormData) {
       to: 'Kindline Care <updates@kindlinecare.org>',
       bcc: emails,
       subject: subject,
-      html: content,
+      html: content + '<hr><p style="font-size:12px;color:#666">You are receiving this because you subscribed to Kindline Care Foundation updates. To unsubscribe, reply to this email with “unsubscribe” or email info@kindlinecare.org and we will remove you. See our privacy notice at https://kindlinecare.org/privacy.</p>',
     });
   } catch (error) {
     console.error('Email sending error:', error);

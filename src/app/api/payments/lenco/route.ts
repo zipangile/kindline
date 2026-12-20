@@ -107,12 +107,7 @@ export async function POST(request: Request) {
             supabaseUserId: finalDonation.supabaseUserId
           }).catch(e => console.error('[Lenco API] Email sending failed:', e));
 
-          // Add to subscribers
-          await prisma.subscriber.upsert({
-            where: { email: finalDonation.donorEmail },
-            update: { status: 'active', name: finalDonation.donorName },
-            create: { email: finalDonation.donorEmail, name: finalDonation.donorName },
-          }).catch(e => console.error('[Lenco API] Subscriber upsert failed:', e));
+            // Donors are NOT added to the newsletter list: marketing requires separate consent (see /privacy).
         }
       } else {
         // Update existing donation with user ID or phone if missing
