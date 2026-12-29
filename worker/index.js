@@ -1,9 +1,9 @@
 // Kindline Care Foundation — Cloudflare Worker (D1 + R2 + Static Assets)
-// v1.7.1 no social icons in header nav (footer/mobile menu/Contact kept) 29 Dec 2026; v1.7.0 official blue brand (purple retired) + Admin Social Links (7 platforms, SVG icons footer/mobile menu/contact) 29 Dec 2026; v1.6.1 logo/nav padding fix (nav horizontal padding restored, logo marks unrotated + aspect-locked) 29 Dec 2026; v1.6.0 Friends page (Donate renamed, /donate redirects) + Flutterwave & DPO Pay alongside Lenco in Admin Payment settings (per-gateway enable/Demo-Live, encrypted keys, hosted checkout, webhook/callback re-verification) 29 Dec 2026; v1.5.0 production Lenco self-serve (Admin Payment settings, MoMo collect/verify, webhook re-verification) + backup-exposure fix + hardening 29 Dec 2026; v1.4.3 viewport/media scaling sweep; v1.4.2 must-change temporary password on first sign-in 29 Dec 2026; v1.4.0 Legal Policies CMS + legal centre 29 Dec 2026; v1.3.0 admin account self-service; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
+// v1.7.2 pagehead logo watermark fix (unclosed @media swallowed pagehead/footer/admin CSS on desktop); v1.7.1 no social icons in header nav (footer/mobile menu/Contact kept) 29 Dec 2026; v1.7.0 official blue brand (purple retired) + Admin Social Links (7 platforms, SVG icons footer/mobile menu/contact) 29 Dec 2026; v1.6.1 logo/nav padding fix (nav horizontal padding restored, logo marks unrotated + aspect-locked) 29 Dec 2026; v1.6.0 Friends page (Donate renamed, /donate redirects) + Flutterwave & DPO Pay alongside Lenco in Admin Payment settings (per-gateway enable/Demo-Live, encrypted keys, hosted checkout, webhook/callback re-verification) 29 Dec 2026; v1.5.0 production Lenco self-serve (Admin Payment settings, MoMo collect/verify, webhook re-verification) + backup-exposure fix + hardening 29 Dec 2026; v1.4.3 viewport/media scaling sweep; v1.4.2 must-change temporary password on first sign-in 29 Dec 2026; v1.4.0 Legal Policies CMS + legal centre 29 Dec 2026; v1.3.0 admin account self-service; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
 import { scryptSync, randomBytes, createHmac, createHash, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { SEED_LEGAL_POLICIES, LEGAL_EFFECTIVE_DATE, slugProblem, renderPolicyBody } from './legal-policies.js';
 
-const VERSION = '1.7.1';
+const VERSION = '1.7.2';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const slugify = s => String(s||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80) || 'item';
 const now = () => new Date().toISOString();
@@ -744,7 +744,7 @@ footer.site .flinks a:hover{color:#fff}
 .socials{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
 .socIc{width:19px;height:19px;flex:none}
 .socials a{gap:8px}
-@media(max-width:1180px){.socials a{border:1px solid #33465c;border-radius:999px;padding:8px 16px;font-weight:650;font-size:14px}
+.socials a{border:1px solid #33465c;border-radius:999px;padding:8px 16px;font-weight:650;font-size:14px}
 .socials a:hover{background:#1f2f42;text-decoration:none}
 .lightSocials a{border-color:var(--line);color:var(--brandd);background:#fff}
 .lightSocials a:hover{background:#e2eff9}

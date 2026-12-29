@@ -2,7 +2,7 @@
 
 **The live app is the Cloudflare Worker** in `worker/index.js` (+ `worker/legal-policies.js`),
 with D1 (database), R2 (uploaded images + private nightly backups) and static assets in
-`public/`. Version 1.7.1 (29 Dec 2026): official **blue** brand (#0072bc / deep #005a96, purple retired) and **Admin → Social Links** — Facebook, Instagram, X, LinkedIn, TikTok, YouTube and WhatsApp URLs with show/hide, SVG icons in footer/mobile menu/Contact (none in header nav), live immediately with no redeploy. Version 1.6.0: the Donate page is now **Friends**
+`public/`. Version 1.7.2 (29 Dec 2026): official **blue** brand (#0072bc / deep #005a96, purple retired) and **Admin → Social Links** — Facebook, Instagram, X, LinkedIn, TikTok, YouTube and WhatsApp URLs with show/hide, SVG icons in footer/mobile menu/Contact (none in header nav), live immediately with no redeploy. Version 1.6.0: the Donate page is now **Friends**
 (`/friends`; `/donate` redirects there), and **Admin → Payment settings** covers three
 gateways — **Lenco** mobile money, **Flutterwave** hosted checkout and **DPO Pay** hosted
 checkout — each with its own enable switch, Demo/Live mode, encrypted keys (last-4 only),
