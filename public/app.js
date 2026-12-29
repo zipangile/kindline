@@ -1,4 +1,4 @@
-// Kindline Care Foundation — client app v1.3.0 (external so CSP script-src 'self')
+// Kindline Care Foundation — client app v1.4.0 (external so CSP script-src 'self')
 (function () {
   'use strict';
   document.documentElement.classList.add('js');
@@ -171,6 +171,11 @@
     }, { threshold: .4 });
     counters.forEach(function (el) { cio.observe(el); });
   }
+
+  /* Print buttons (legal policies) */
+  document.querySelectorAll('[data-print]').forEach(function (b) {
+    b.addEventListener('click', function () { window.print(); });
+  });
 
   /* Service worker */
   if ('serviceWorker' in navigator) {

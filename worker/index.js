@@ -1,13 +1,15 @@
 // Kindline Care Foundation — Cloudflare Worker (D1 + R2 + Static Assets)
-// v1.3.0 admin account self-service (email + password) 29 Dec 2026; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
+// v1.4.0 Legal Policies CMS + legal centre 29 Dec 2026; v1.3.0 admin account self-service; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
 import { scryptSync, randomBytes, createHmac, createHash, timingSafeEqual } from 'node:crypto';
+import { SEED_LEGAL_POLICIES, LEGAL_EFFECTIVE_DATE, slugProblem, renderPolicyBody } from './legal-policies.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const slugify = s => String(s||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80) || 'item';
 const now = () => new Date().toISOString();
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const fmtDate = v => { const raw=String(v||''); const d = new Date(raw.length<=10 ? raw+'T00:00:00Z' : raw.replace(' ','T') + (raw.includes('T')||raw.endsWith('Z')?'':'Z')); return isNaN(d) ? esc(String(v||'').slice(0,10)) : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+const fmtDateTime = v => { const raw=String(v||''); return raw ? fmtDate(raw) + (raw.length>10 ? ' · ' + raw.slice(11,16) + ' UTC' : '') : ''; };
 const safeEqual = (a,b) => { const x=Buffer.from(String(a)), y=Buffer.from(String(b)); return x.length===y.length && timingSafeEqual(x,y); };
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 // Per-isolate IP rate limits (best-effort; resets when the isolate recycles).
@@ -75,12 +77,35 @@ const VALUES = [
   ['Service','Transforming care into meaningful action that impacts lives.'],
 ];
 
+async function ensureLegalPolicies(env){
+  await env.DB.batch([
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS legal_policies (id INTEGER PRIMARY KEY AUTOINCREMENT, slug TEXT UNIQUE NOT NULL, title TEXT NOT NULL, summary TEXT DEFAULT '', body TEXT DEFAULT '', effective_date TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','published')), sort INTEGER DEFAULT 0, published_at TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`),
+    env.DB.prepare(`CREATE TABLE IF NOT EXISTS legal_policy_versions (id INTEGER PRIMARY KEY AUTOINCREMENT, policy_id INTEGER NOT NULL REFERENCES legal_policies(id), version_no INTEGER NOT NULL, slug TEXT NOT NULL, title TEXT NOT NULL, summary TEXT DEFAULT '', body TEXT DEFAULT '', effective_date TEXT DEFAULT '', status TEXT NOT NULL DEFAULT 'draft', action TEXT DEFAULT '', actor TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE (policy_id, version_no))`),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_legal_policies_status_sort ON legal_policies (status, sort)'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS idx_legal_versions_policy ON legal_policy_versions (policy_id, version_no)'),
+  ]);
+  // INSERT OR IGNORE by slug: seeded once, admin edits never overwritten.
+  await env.DB.batch(SEED_LEGAL_POLICIES.map(pol =>
+    env.DB.prepare("INSERT OR IGNORE INTO legal_policies(slug,title,summary,body,effective_date,status,sort,published_at) VALUES(?,?,?,?,?,'published',?,CURRENT_TIMESTAMP)")
+      .bind(pol.slug, pol.title, pol.summary, pol.body, LEGAL_EFFECTIVE_DATE, pol.sort)));
+  // Initial version snapshot for any policy that has none (fresh seed).
+  const missing = await env.DB.prepare(`SELECT p.* FROM legal_policies p WHERE NOT EXISTS (SELECT 1 FROM legal_policy_versions v WHERE v.policy_id=p.id)`).all();
+  for (const pol of missing.results || []) await snapshotPolicy(env, pol, 'seed', 'system');
+}
+async function snapshotPolicy(env, pol, action, actor){
+  await env.DB.prepare(`INSERT INTO legal_policy_versions(policy_id,version_no,slug,title,summary,body,effective_date,status,action,actor)
+    VALUES(?,(SELECT COALESCE(MAX(version_no),0)+1 FROM legal_policy_versions WHERE policy_id=?),?,?,?,?,?,?,?,?)`)
+    .bind(pol.id, pol.id, pol.slug, pol.title, pol.summary||'', pol.body||'', pol.effective_date||'', pol.status, action, actor||'').run();
+  const v = await env.DB.prepare('SELECT MAX(version_no) n FROM legal_policy_versions WHERE policy_id=?').bind(pol.id).first();
+  return v ? v.n : 1;
+}
 let seedPromise = null;
 function ensureSeed(env){
   if (!seedPromise) seedPromise = doSeed(env).catch(e => { seedPromise = null; throw e; });
   return seedPromise;
 }
 async function doSeed(env){
+  await ensureLegalPolicies(env);
   const c = await env.DB.prepare('SELECT COUNT(*) n FROM settings').first();
   if (!c || c.n === 0){
     const stmts = Object.entries(SEED_SETTINGS).map(([k,v]) => env.DB.prepare('INSERT OR IGNORE INTO settings(k,v) VALUES(?,?)').bind(k,v));
@@ -318,7 +343,7 @@ input:focus,textarea:focus,select:focus{outline:none;border-color:var(--mag);box
 footer.site{background:#141d28;color:#b9c7d6;padding:72px 0 0;margin-top:0;position:relative}
 footer.site::before{content:"";position:absolute;inset:0 0 auto;height:5px;background:linear-gradient(90deg,var(--mag) 0 25%,var(--org) 25% 50%,var(--grn) 50% 75%,var(--blu) 75%)}
 footer.site a{color:#eef4fa}
-.fgrid{display:grid;grid-template-columns:1.7fr 1fr 1fr 1.3fr;gap:44px}
+.fgrid{display:grid;grid-template-columns:1.6fr .85fr .85fr .95fr 1.25fr;gap:38px}
 .fbrand{display:flex;align-items:center;gap:14px;margin-bottom:18px}
 .fbrand img{height:56px;width:56px;object-fit:contain;background:#fff;border-radius:16px;padding:6px}
 .fbrand .wm{font-family:var(--serif);font-size:26px;color:#fff;line-height:1}
@@ -381,6 +406,36 @@ input,textarea,select{min-height:48px}
 .stat b{font-variant-numeric:tabular-nums}
 .dangerBtn{color:#b00;background:none;border:0;cursor:pointer;font-weight:700;min-height:44px;padding:8px 10px;font-family:inherit}
 .linkBtn{background:none;border:0;cursor:pointer;font-weight:700;color:var(--blu);min-height:44px;padding:8px 10px;font-family:inherit}
+.legalNav{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 34px}
+.legalNav a{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border:1.5px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);font-weight:650;font-size:14.5px}
+.legalNav a:hover{border-color:var(--mag);text-decoration:none}
+.legalNav a[aria-current="page"]{background:linear-gradient(135deg,var(--mag),var(--plum));color:#fff;border-color:transparent}
+.legalMeta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 30px;color:var(--mut);font-size:14.5px;font-weight:650}
+.legalBody{font-size:17.5px;line-height:1.75;color:#2c3a48;max-width:820px}
+.legalBody p{margin:0 0 18px}
+.legalBody h2{font-family:var(--serif);font-weight:400;font-size:29px;line-height:1.2;margin:40px 0 12px;color:var(--ink)}
+.legalBody h3{font-family:var(--serif);font-weight:400;font-size:23px;margin:30px 0 10px;color:var(--ink)}
+.legalBody h4{font-size:17px;margin:24px 0 8px}
+.legalBody ul,.legalBody ol{margin:0 0 18px;padding-left:26px}
+.legalBody li{margin-bottom:8px}
+.legalBody blockquote{margin:0 0 18px;padding:16px 22px;border-left:5px solid var(--org);background:#fff6e3;border-radius:0 16px 16px 0}
+.legalBody blockquote p{margin:0}
+.legalBody hr{border:0;border-top:1px solid var(--line);margin:34px 0}
+.legalBody code{background:#f3ead9;border-radius:6px;padding:1px 7px;font-size:.92em}
+.previewBanner{background:#fff0d6;border:1px solid #f0d9a4;border-left:5px solid var(--org);border-radius:16px;padding:16px 20px;margin-bottom:28px;font-weight:650}
+.badge.draft{background:#eceff3;color:#52616f}
+@media(max-width:640px){.legalNav{flex-wrap:nowrap;overflow-x:auto;padding-bottom:8px;margin-bottom:24px;scrollbar-width:thin}.legalNav a{flex:none;white-space:nowrap}}
+.formNote{font-size:14.5px;color:var(--mut);margin-top:14px}
+.formNote a{font-weight:700}
+@media print{
+ header.site,footer.site,.legalNav,.toastWrap,.skip{display:none!important}
+ body{background:#fff;font-size:12pt}
+ section{padding:12px 0}
+ .pagehead{border:0;background:#fff}
+ .pagehead .inner{padding:12px 0}
+ .legalBody{max-width:none}
+ a{color:#000;text-decoration:none}
+}
 /* admin */
 .adminShell{display:grid;grid-template-columns:264px 1fr;min-height:100vh;min-height:100svh;background:#f6f1e7}
 .adminSide{background:#17222f;color:#c3d2e2;padding:26px 18px;position:sticky;top:0;height:100vh;height:100svh;overflow:auto}
@@ -469,10 +524,11 @@ function layout(env, s, {title, desc, path='/', body, noindex=false}){
 <div class="socials"><a href="${esc(s.facebook)}" rel="noopener">Facebook</a><a href="${esc(s.linkedin)}" rel="noopener">LinkedIn</a><a href="${esc(s.tiktok)}" rel="noopener">TikTok</a></div></div>
 <div><h4>Explore</h4><div class="flinks"><a href="/about">About Us</a><a href="/programmes">Programmes</a><a href="/impact">Impact</a><a href="/partners">Partners</a><a href="/news">News</a></div></div>
 <div><h4>Get Involved</h4><div class="flinks"><a href="/donate">Donate</a><a href="/volunteer">Volunteer</a><a href="/get-involved">Ways to Help</a><a href="/contact">Contact</a></div></div>
+<div><h4>Legal</h4><div class="flinks"><a href="/legal">Legal Centre</a><a href="/privacy">Privacy Notice</a><a href="/terms">Terms of Use</a><a href="/cookies">Cookie Notice</a><a href="/donations-policy">Donations &amp; Refunds</a><a href="/safeguarding">Safeguarding</a><a href="/complaints">Complaints</a><a href="/accessibility">Accessibility</a><a href="/data-rights">Your Data Rights</a><a href="/volunteer-code">Volunteer Code</a></div></div>
 <div><h4>Contact</h4><div class="flinks"><a href="mailto:${esc(s.contact_email)}">${esc(s.contact_email)}</a><a href="tel:${esc(s.contact_phone.replace(/\s/g,''))}">${esc(s.contact_phone)}</a><a href="tel:${esc(s.contact_phone2.replace(/\s/g,''))}">${esc(s.contact_phone2)}</a></div>
 <p>${esc(s.contact_address)}<br>Service area: ${esc(s.service_area)}</p></div>
 </div><div class="fbottom"><span>© ${new Date().getFullYear()} Kindline Care Foundation. All rights reserved.</span>
-<span><a href="/privacy">Privacy</a> &nbsp;·&nbsp; <a href="/terms">Terms</a> &nbsp;·&nbsp; <a href="/status">Status</a> &nbsp;·&nbsp; <a href="/admin/login">Admin</a></span></div></div></footer>
+<span><a href="/legal">Legal Centre</a> &nbsp;·&nbsp; <a href="/privacy">Privacy</a> &nbsp;·&nbsp; <a href="/terms">Terms</a> &nbsp;·&nbsp; <a href="/cookies">Cookies</a> &nbsp;·&nbsp; <a href="/status">Status</a> &nbsp;·&nbsp; <a href="/admin/login">Admin</a></span></div></div></footer>
 ${SCRIPT}</body></html>`;
 }
 const pagehead = (kicker,title,sub) => `<div class="pagehead"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true" width="512" height="512"><div class="wrap"><div class="inner">
@@ -535,7 +591,8 @@ async function homePage(env, s){
   <p>Volunteer, partner, or give — every act of care helps a child learn and a widow rebuild with dignity.</p>
   <div class="row"><a class="btn white" href="/get-involved">Get involved ${icon('arrow')}</a><a class="btn alt" href="/volunteer" style="color:#fff!important;box-shadow:inset 0 0 0 2px rgba(255,255,255,.75)">Volunteer</a></div></div>
   <div class="newsCard rv"><h3>Stay in the loop</h3><p class="mut" style="margin:0">Occasional updates from the Foundation. No spam, unsubscribe anytime.</p>
-  <form class="subForm" method="post" action="/subscribe">${honeypot}<input type="email" name="email" required placeholder="Your email address" aria-label="Email address" autocomplete="email"><button class="btn blue" type="submit">Subscribe</button></form></div>
+  <form class="subForm" method="post" action="/subscribe">${honeypot}<input type="email" name="email" required placeholder="Your email address" aria-label="Email address" autocomplete="email"><button class="btn blue" type="submit">Subscribe</button></form>
+  <p class="formNote">We use your email only to send updates you asked for. See our <a href="/privacy">Privacy Notice</a> and <a href="/cookies">Cookie Notice</a>.</p></div>
   </div></section>`;
   return layout(env,s,{title:'Home',path:'/',body});
 }
@@ -598,7 +655,8 @@ async function simplePage(env,s,path){
     <div class="field"><label>Skills &amp; interests</label><input name="skills" placeholder="e.g. teaching, tailoring, driving"></div>
     <div class="field"><label>Availability</label><input name="availability" placeholder="e.g. weekends"></div>
     <div class="field"><label>Why Kindline?</label><textarea name="message" rows="4"></textarea></div>
-    <button class="btn" type="submit">Submit application</button></form></div></div></section>`;
+    <button class="btn" type="submit">Submit application</button>
+    <p class="formNote">By applying you agree to our <a href="/volunteer-code">Volunteer Code of Conduct</a> and <a href="/safeguarding">Safeguarding &amp; Child Protection Policy</a>. How we handle your details: <a href="/privacy">Privacy Notice</a>.</p></form></div></div></section>`;
     return layout(env,s,{title:vol?'Volunteer':'Get Involved',path,body});
   }
   if(path==='/donate'){
@@ -627,7 +685,8 @@ async function simplePage(env,s,path){
     <div class="field"><label>Phone (mobile money)</label><input name="phone" placeholder="+260 ..."></div>
     <input type="hidden" name="idempotency" id="idem">
     <button class="btn" type="submit" style="width:100%;justify-content:center">Give (demo)</button>
-    <p class="small mut">${esc(s.donate_note)}</p></form></div></section>
+    <p class="small mut">${esc(s.donate_note)}</p>
+    <p class="formNote">Please read our <a href="/donations-policy">Donations &amp; Refunds Policy</a> before giving. Your details are handled under our <a href="/privacy">Privacy Notice</a> — donors are never auto-subscribed to the newsletter.</p></form></div></section>
 `;
     return layout(env,s,{title:'Donate',path,body});
   }
@@ -644,27 +703,14 @@ async function simplePage(env,s,path){
     <div class="field"><label>Email</label><input name="email" type="email" required></div>
     <div class="field"><label>Subject</label><input name="subject"></div>
     <div class="field"><label>Message</label><textarea name="message" rows="6" required></textarea></div>
-    <button class="btn" type="submit">Send message</button></form></div></section>`;
+    <button class="btn" type="submit">Send message</button>
+    <p class="formNote">We use your details only to respond to your message. See our <a href="/privacy">Privacy Notice</a>, <a href="/data-rights">Your Data Rights</a> and <a href="/complaints">Complaints Policy</a>.</p></form></div></section>`;
     return layout(env,s,{title:'Contact',path,body});
-  }
-  if(path==='/privacy' || path==='/terms'){
-    const priv = path==='/privacy';
-    const body = pagehead('Legal', priv?'Privacy Notice':'Terms of Use','') + `<section><div class="wrap" style="max-width:840px"><div class="prose rv">
-    ${priv?`<p>Kindline Care Foundation (${esc(s.contact_address)}; service area ${esc(s.service_area)}) respects your privacy. This notice explains what we collect through this website and how we use it, in line with Zambia's Data Protection Act.</p>
-    <h3>What we collect</h3><p>Details you give us through contact, volunteer, newsletter and donation forms (name, email, phone, message), and basic technical logs needed to run the site securely.</p>
-    <h3>How we use it</h3><p>To respond to enquiries, process volunteer applications, send updates you subscribed to, and record donations. We do not sell personal data, and donors are never auto-subscribed to the newsletter.</p>
-    <h3>Your rights</h3><p>You may ask to see, correct or delete your personal data, and unsubscribe at any time, by emailing <a href="mailto:${esc(s.contact_email)}">${esc(s.contact_email)}</a>.</p>
-    <h3>Children</h3><p>We take extra care with children's information and only publish stories or photos with appropriate consent.</p>`
-    :`<p>By using kindlinecare.org you agree to these terms. Content on this site belongs to Kindline Care Foundation unless stated otherwise.</p>
-    <h3>Donations</h3><p>Online giving may operate in demo mode until payment setup is complete; demo submissions move no money. Bank transfers go directly to the Foundation account shown on the Donate page. Please contact <a href="mailto:${esc(s.contact_email)}">${esc(s.contact_email)}</a> about any donation.</p>
-    <h3>Accuracy</h3><p>We work to keep information current but cannot guarantee completeness. Programme details may change.</p>`}
-    </div></div></section>`;
-    return layout(env,s,{title:priv?'Privacy':'Terms',path,body});
   }
   return null;
 }
 
-const ADMIN_NAV = [['/admin','Dashboard','grid'],['/admin/content','Site Content','file'],['/admin/programmes','Programmes','book'],['/admin/news','News','spark'],['/admin/partners','Partners','users'],['/admin/impact','Impact','heart'],['/admin/images','Images','img'],['/admin/submissions','Submissions','inbox'],['/admin/donations','Donations','money'],['/admin/subscribers','Subscribers','mail'],['/admin/users','Admins','lock'],['/admin/account','Account Settings','shield'],['/admin/export','Export','arrow']];
+const ADMIN_NAV = [['/admin','Dashboard','grid'],['/admin/content','Site Content','file'],['/admin/legal','Legal Policies','shield'],['/admin/programmes','Programmes','book'],['/admin/news','News','spark'],['/admin/partners','Partners','users'],['/admin/impact','Impact','heart'],['/admin/images','Images','img'],['/admin/submissions','Submissions','inbox'],['/admin/donations','Donations','money'],['/admin/subscribers','Subscribers','mail'],['/admin/users','Admins','lock'],['/admin/account','Account Settings','shield'],['/admin/export','Export','arrow']];
 function adminLayout(s, session, title, body, path='/admin'){
   const nav = ADMIN_NAV.map(([h,l,ic])=>`<a href="${h}"${path===h||(h!=='/admin'&&path.startsWith(h+'/'))?' aria-current="page"':''}>${icon(ic)}${l}</a>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -685,11 +731,11 @@ async function adminPage(env, s, session, path, url){
   const msg = url.searchParams.get('msg') ? `<div class="ok" style="margin-bottom:20px" data-toast="${esc(url.searchParams.get('msg'))}" data-toast-once>${esc(url.searchParams.get('msg'))}</div>` : '';
   if(path==='/admin'){
     const counts = {};
-    for (const [k,q] of [['programmes','SELECT COUNT(*) n FROM programmes'],['news','SELECT COUNT(*) n FROM news'],['submissions',"SELECT COUNT(*) n FROM submissions WHERE status='new'"],['volunteers',"SELECT COUNT(*) n FROM submissions WHERE type='volunteer'"],['donations','SELECT COUNT(*) n FROM donations'],['subscribers',"SELECT COUNT(*) n FROM subscribers WHERE status='active'"]]){
+    for (const [k,q] of [['programmes','SELECT COUNT(*) n FROM programmes'],['news','SELECT COUNT(*) n FROM news'],['submissions',"SELECT COUNT(*) n FROM submissions WHERE status='new'"],['volunteers',"SELECT COUNT(*) n FROM submissions WHERE type='volunteer'"],['donations','SELECT COUNT(*) n FROM donations'],['subscribers',"SELECT COUNT(*) n FROM subscribers WHERE status='active'"],['legal',"SELECT COUNT(*) n FROM legal_policies WHERE status='published'"]]){
       const r = await env.DB.prepare(q).first(); counts[k]=r?r.n:0;
     }
     const recent = await env.DB.prepare('SELECT * FROM submissions ORDER BY created_at DESC LIMIT 8').all();
-    const labels={programmes:'Programmes',news:'News posts',submissions:'New submissions',volunteers:'Volunteers',donations:'Donations',subscribers:'Subscribers'};
+    const labels={programmes:'Programmes',news:'News posts',submissions:'New submissions',volunteers:'Volunteers',donations:'Donations',subscribers:'Subscribers',legal:'Published policies'};
     const body = msg + `<p class="lead">All features unlocked — no plan gates. Manage the whole site from here.</p>
     <div class="statGrid">${Object.entries(counts).map(([k,v],i)=>`<div class="stat" style="border-top-color:${ACCENTS[i%4]}"><b>${v}</b><span>${labels[k]||k}</span></div>`).join('')}</div>
     <h2 class="sec" style="font-size:30px">Recent submissions</h2>
@@ -850,6 +896,128 @@ async function adminPage(env, s, session, path, url){
     const admin = await env.DB.prepare('SELECT email,name,role,created_at FROM admins WHERE email=?').bind(session.email).first();
     return accountPage(env,s,session,admin,{msg:url.searchParams.get('msg')||''});
   }
+  if(path==='/admin/legal' || path.startsWith('/admin/legal/')){
+    return legalAdminPage(env,s,session,path,url);
+  }
+  return null;
+}
+
+// --- Legal Policies CMS (v1.4.0) -------------------------------------------
+// Public: /legal centre + /<slug> for published policies (drafts 404).
+// Admin: /admin/legal list/edit/preview, publish/unpublish, version history
+// with restore, audit log. Bodies render through renderPolicyBody (escaped,
+// safe markdown subset) with {{settings}} placeholders interpolated.
+async function publishedPolicies(env){
+  const rows = await env.DB.prepare("SELECT * FROM legal_policies WHERE status='published' ORDER BY sort, title").all();
+  return rows.results || [];
+}
+const legalNav = (policies, current='') => `<nav class="legalNav" aria-label="Legal policies">
+<a href="/legal"${current==='/legal'?' aria-current="page"':''}>Legal Centre</a>
+${policies.map(pol=>`<a href="/${esc(pol.slug)}"${current==='/'+pol.slug?' aria-current="page"':''}>${esc(pol.title)}</a>`).join('')}</nav>`;
+async function legalCentrePage(env, s){
+  const policies = await publishedPolicies(env);
+  const body = pagehead('Legal','Legal Centre','Our policies in one place — how we handle your information, donations, safeguarding, complaints and more.')
+  + `<section><div class="wrap">${legalNav(policies,'/legal')}
+  <div class="prose rv" style="max-width:820px"><p>Kindline Care Foundation is based in ${esc(s.contact_address)} and serves ${esc(s.service_area)}. These website policies explain, in plain language, how we work and the standards we hold ourselves to. They are general information, not legal advice. Formal board approval of each policy is to be confirmed by the Foundation and recorded in the policy once minuted.</p>
+  <p>Questions about any policy: <a href="mailto:${esc(s.contact_email)}">${esc(s.contact_email)}</a> or ${esc(s.contact_phone)} / ${esc(s.contact_phone2)}.</p></div>
+  <div class="grid" style="margin-top:40px">${policies.map((pol,i)=>`<article class="card rv"><div class="accentBar" style="background:${ACCENTS[i%4]}"></div><div class="pad">
+  <h3><a href="/${esc(pol.slug)}">${esc(pol.title)}</a></h3>
+  <p class="mut" style="margin:0">${esc(pol.summary)}</p>
+  <p class="small mut" style="margin:14px 0 0;font-weight:700;letter-spacing:.05em;text-transform:uppercase">Effective ${fmtDate(pol.effective_date)}</p>
+  <a class="more" href="/${esc(pol.slug)}">Read policy ${icon('arrow')}</a></div></article>`).join('') || '<div class="emptyState"><h2 class="sec">No policies published yet</h2><p class="lead">Policies will appear here once published.</p></div>'}</div>
+  </div></section>`;
+  return layout(env,s,{title:'Legal Centre',desc:'Kindline Care Foundation policies: privacy, terms, cookies, donations and refunds, safeguarding, complaints, accessibility, data rights and volunteer code of conduct.',path:'/legal',body});
+}
+function legalPolicyPage(env, s, pol, policies, {preview=false}={}){
+  const body = pagehead('Legal', pol.title, pol.summary)
+  + `<section><div class="wrap">${legalNav(policies,'/'+pol.slug)}
+  ${preview?`<div class="previewBanner" role="status">Admin preview — this is how the policy ${pol.status==='published'?'currently appears':'will appear once published'} to the public. Status: <strong>${esc(pol.status)}</strong>. <a href="/admin/legal/${pol.id}">Back to editing</a></div>`:''}
+  <div class="legalMeta"><span class="chip"><span class="dot" style="background:var(--grn)"></span>Effective ${fmtDate(pol.effective_date)}</span>
+  <span>Last updated ${fmtDate(pol.updated_at)}</span>
+  <button class="linkBtn" type="button" data-print>Print this policy</button></div>
+  <article class="legalBody rv">${renderPolicyBody(pol.body, s)}</article>
+  <div class="row" style="margin-top:44px"><a class="btn alt" href="/legal">All policies ${icon('arrow')}</a><a class="btn alt" href="/contact">Ask a question</a></div>
+  </div></section>`;
+  return layout(env,s,{title:pol.title,desc:pol.summary,path:'/'+pol.slug,body,noindex:preview});
+}
+function legalEditPage(env, s, session, pol, versions, {error='', msg=''}={}){
+  const isNew = !pol.id;
+  const banner = error
+    ? `<div class="notice" role="alert" style="margin-bottom:20px"><strong>Not saved.</strong> ${esc(error)}</div>`
+    : msg ? `<div class="ok" style="margin-bottom:20px" data-toast="${esc(msg)}" data-toast-once>${esc(msg)}</div>` : '';
+  const body = banner + `
+  <p class="lead">${isNew?'Create a new policy. It starts as a draft unless you publish it.':'Edit this policy. Every save creates a new version you can restore later.'}</p>
+  <form method="post" action="/admin/legal/save" class="formCard" style="padding:26px;margin-bottom:24px">${csrfField(env,session)}
+  <input type="hidden" name="id" value="${esc(pol.id||'')}">
+  <div class="field"><label>Title</label><input name="title" required maxlength="160" value="${esc(pol.title||'')}" placeholder="e.g. Privacy Notice"></div>
+  <div class="field"><label>Slug (web address: kindlinecare.org/&lt;slug&gt;)</label><input name="slug" required maxlength="80" value="${esc(pol.slug||'')}" placeholder="e.g. privacy" pattern="[a-z0-9]+(-[a-z0-9]+)*">
+  <p class="small mut" style="margin:6px 0 0">Lowercase letters, numbers and hyphens. Core addresses (admin, donate, contact, legal…) are reserved. Changing a slug changes the public link — old links will stop working.</p></div>
+  <div class="field"><label>Summary (shown in the Legal Centre and search results)</label><textarea name="summary" rows="2" maxlength="500">${esc(pol.summary||'')}</textarea></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px">
+  <div class="field"><label>Effective date</label><input name="effective_date" type="date" required value="${esc(String(pol.effective_date||'').slice(0,10))}"></div>
+  <div class="field"><label>Status</label><select name="status">
+  <option value="draft"${pol.status==='published'?'':' selected'}>Draft — hidden from the public</option>
+  <option value="published"${pol.status==='published'?' selected':''}>Published — live on the website</option></select></div></div>
+  <div class="field"><label>Policy body</label><textarea name="body" rows="26" required maxlength="60000" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14.5px;line-height:1.6">${esc(pol.body||'')}</textarea>
+  <p class="small mut" style="margin:6px 0 0">Plain text with simple formatting: <code>## Heading</code>, <code>- bullet</code>, <code>1. numbered</code>, <code>**bold**</code>, <code>*italic*</code>, <code>[link text](/privacy)</code> (internal, https:// and mailto: links only). Raw HTML is shown as text, never run. Placeholders filled from Site Content: <code>{{contact_email}}</code>, <code>{{contact_phone}}</code>, <code>{{contact_phone2}}</code>, <code>{{contact_address}}</code>, <code>{{service_area}}</code>, <code>{{bank_account_name}}</code>, <code>{{bank_account_no}}</code>, <code>{{bank_name}}</code>, <code>{{bank_branch}}</code>, <code>{{bank_swift}}</code>.</p></div>
+  <button class="btn" type="submit">${isNew?'Create policy':'Save policy'}</button>
+  ${isNew?'':`<a class="btn blue" href="/admin/legal/${pol.id}/preview" style="margin-left:10px">Preview</a>
+  ${pol.status==='published'?`<a class="btn alt" href="/${esc(pol.slug)}" style="margin-left:10px">View live page</a>`:''}`}
+  </form>
+  ${isNew?'':`<div class="formCard" style="padding:26px;margin-bottom:24px">
+  <h3 style="margin-top:0">${pol.status==='published'?'Unpublish':'Publish'} this policy</h3>
+  <p class="mut" style="margin-top:0">${pol.status==='published'
+    ? 'Unpublishing hides the policy from the public immediately (its address returns “page not found”). The content and version history are kept, and you can republish at any time.'
+    : 'Publishing makes the policy live at kindlinecare.org/'+esc(pol.slug)+' and lists it in the Legal Centre, footer links and sitemap.'}</p>
+  <form method="post" action="/admin/legal/${pol.status==='published'?'unpublish':'publish'}" data-confirm="${pol.status==='published'?'Unpublish this policy? It will disappear from the public website.':'Publish this policy on the public website?'}">${csrfField(env,session)}
+  <input type="hidden" name="id" value="${pol.id}">
+  <button class="btn ${pol.status==='published'?'alt':''}" type="submit">${pol.status==='published'?'Unpublish':'Publish now'}</button></form></div>
+  <h2 class="sec" style="font-size:30px">Version history</h2>
+  <p class="mut">Every save, publish, unpublish and restore is snapshotted. Restoring a version copies it back as a new version — nothing is lost.</p>
+  <div class="tableWrap"><table><tr><th>Version</th><th>When</th><th>Action</th><th>By</th><th>Title / slug / status</th><th></th></tr>
+  ${(versions||[]).map(v=>`<tr><td><strong>v${v.version_no}</strong></td><td>${fmtDateTime(v.created_at)}</td><td>${esc(v.action)}</td><td>${esc(v.actor)}</td>
+  <td>${esc(v.title)}<br><span class="mut small">/${esc(v.slug)} · ${esc(v.status)} · effective ${fmtDate(v.effective_date)}</span></td>
+  <td><form method="post" action="/admin/legal/restore" data-confirm="Restore version ${v.version_no}? The current content stays in history as its own version.">${csrfField(env,session)}
+  <input type="hidden" name="id" value="${pol.id}"><input type="hidden" name="version_id" value="${v.id}">
+  <button class="linkBtn" type="submit">Restore</button></form></td></tr>`).join('') || '<tr><td colspan="6">No versions yet.</td></tr>'}
+  </table></div>`}`;
+  return adminLayout(s,session,isNew?'New Legal Policy':'Edit Legal Policy',body,'/admin/legal');
+}
+async function legalAdminPage(env, s, session, path, url){
+  const msg = url.searchParams.get('msg') || '';
+  if(path==='/admin/legal'){
+    const [rows, audit] = await Promise.all([
+      env.DB.prepare(`SELECT p.*, (SELECT COUNT(*) FROM legal_policy_versions v WHERE v.policy_id=p.id) versions FROM legal_policies p ORDER BY p.sort, p.title`).all(),
+      env.DB.prepare("SELECT * FROM audit WHERE action LIKE 'legal.%' ORDER BY created_at DESC, id DESC LIMIT 20").all()]);
+    const body = (msg?`<div class="ok" style="margin-bottom:20px" data-toast="${esc(msg)}" data-toast-once>${esc(msg)}</div>`:'')
+    + `<p class="lead">Every policy on the public website, editable here. Drafts are hidden from the public; previews are admin-only. Published policies appear in the <a href="/legal">Legal Centre</a>, footer and sitemap.</p>
+    <p><a class="btn" href="/admin/legal/new">Add policy</a></p>
+    <div class="tableWrap"><table><tr><th>Policy</th><th>Status</th><th>Effective</th><th>Updated</th><th>Versions</th><th></th><th></th><th></th></tr>
+    ${(rows.results||[]).map(pol=>`<tr><td><strong>${esc(pol.title)}</strong><br><span class="mut small">/${esc(pol.slug)}</span></td>
+    <td><span class="badge ${pol.status==='published'?'':'draft'}">${esc(pol.status)}</span></td>
+    <td>${fmtDate(pol.effective_date)}</td><td>${fmtDate(pol.updated_at)}</td><td>${pol.versions}</td>
+    <td><a href="/admin/legal/${pol.id}">Edit</a></td>
+    <td><a href="/admin/legal/${pol.id}/preview">Preview</a>${pol.status==='published'?` · <a href="/${esc(pol.slug)}">Live</a>`:''}</td>
+    <td><form method="post" action="/admin/legal/${pol.status==='published'?'unpublish':'publish'}" data-confirm="${pol.status==='published'?'Unpublish':'Publish'} “${esc(pol.title)}”?">${csrfField(env,session)}
+    <input type="hidden" name="id" value="${pol.id}"><button class="linkBtn" type="submit">${pol.status==='published'?'Unpublish':'Publish'}</button></form></td></tr>`).join('') || '<tr><td colspan="8">No policies yet.</td></tr>'}
+    </table></div>
+    <h2 class="sec" style="font-size:30px">Recent legal activity</h2>
+    <div class="tableWrap"><table><tr><th>When</th><th>Action</th><th>By</th><th>Detail</th></tr>
+    ${(audit.results||[]).map(a=>`<tr><td>${fmtDateTime(a.created_at)}</td><td>${esc(a.action)}</td><td>${esc(a.actor)}</td><td>${esc(a.detail)}</td></tr>`).join('') || '<tr><td colspan="4">No legal policy changes recorded yet.</td></tr>'}
+    </table></div>`;
+    return adminLayout(s,session,'Legal Policies',body,path);
+  }
+  if(path==='/admin/legal/new'){
+    return legalEditPage(env,s,session,{status:'draft',effective_date:LEGAL_EFFECTIVE_DATE},[],{msg});
+  }
+  const m = path.match(/^\/admin\/legal\/(\d+)(\/preview)?$/);
+  if(m){
+    const pol = await env.DB.prepare('SELECT * FROM legal_policies WHERE id=?').bind(m[1]).first();
+    if(!pol) return null;
+    if(m[2]) return legalPolicyPage(env,s,pol,await publishedPolicies(env),{preview:true});
+    const versions = await env.DB.prepare('SELECT * FROM legal_policy_versions WHERE policy_id=? ORDER BY version_no DESC').bind(pol.id).all();
+    return legalEditPage(env,s,session,pol,versions.results||[],{msg});
+  }
   return null;
 }
 
@@ -942,10 +1110,13 @@ export default {
       }
       if(path==='/robots.txt') return new Response('User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: https://kindlinecare.org/sitemap.xml\n',{headers:{'content-type':'text/plain','cache-control':'public, max-age=86400, stale-while-revalidate=604800',...SEC_HEADERS}});
       if(path==='/sitemap.xml'){
-        const [progs,news] = await Promise.all([
+        await ensureSeed(env);
+        const [progs,news,policies] = await Promise.all([
           env.DB.prepare('SELECT slug FROM programmes WHERE active=1').all(),
-          env.DB.prepare('SELECT slug FROM news WHERE published=1').all()]);
-        const urls = ['/','/about','/programmes','/impact','/partners','/news','/get-involved','/volunteer','/donate','/contact','/privacy','/terms','/status',
+          env.DB.prepare('SELECT slug FROM news WHERE published=1').all(),
+          env.DB.prepare("SELECT slug FROM legal_policies WHERE status='published' ORDER BY sort").all()]);
+        const urls = ['/','/about','/programmes','/impact','/partners','/news','/get-involved','/volunteer','/donate','/contact','/legal','/status',
+          ...(policies.results||[]).map(p=>'/'+p.slug),
           ...(progs.results||[]).map(p=>'/programmes/'+p.slug), ...(news.results||[]).map(n=>'/news/'+n.slug)];
         return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(u=>`<url><loc>https://kindlinecare.org${u}</loc></url>`).join('')}</urlset>`,
           {headers:{'content-type':'application/xml','cache-control':'public, max-age=300, stale-while-revalidate=3600',...SEC_HEADERS}});
@@ -1059,7 +1230,7 @@ export default {
         if(!sessionAdmin || !session.pv || !safeEqual(session.pv, pvOf(sessionAdmin.password_hash)))
           return redirect('/admin/login',{'set-cookie':'kc_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'});
         if(path==='/admin/export' && req.method==='GET'){
-          const tables=['settings','programmes','news','partners','impact_stats','stories','submissions','subscribers','donations','images'];
+          const tables=['settings','programmes','news','partners','impact_stats','stories','submissions','subscribers','donations','images','legal_policies','legal_policy_versions','audit'];
           const out={exported_at:now(),version:VERSION};
           for(const t of tables){ const r=await env.DB.prepare(`SELECT * FROM ${t}`).all(); out[t]=r.results; }
           return new Response(JSON.stringify(out,null,2),{headers:{'content-type':'application/json','cache-control':'no-store','content-disposition':'attachment; filename="kindline-export.json"',...SEC_HEADERS}});
@@ -1071,6 +1242,91 @@ export default {
           const g=k=>String(form.get(k)||'').trim();
           const done=(to,msg)=>redirect(to+'?msg='+encodeURIComponent(msg));
           try{
+            if(path.startsWith('/admin/legal/')){
+              const retry = rateLimit(req,'legal-admin',60,60000);
+              if(retry) return tooMany(retry);
+              const versionsOf = async id => (await env.DB.prepare('SELECT * FROM legal_policy_versions WHERE policy_id=? ORDER BY version_no DESC').bind(id).all()).results || [];
+              if(path==='/admin/legal/save'){
+                const id = g('id');
+                const pol = {
+                  id: id || '', title: g('title').slice(0,160), slug: g('slug').toLowerCase().slice(0,80),
+                  summary: g('summary').slice(0,500), body: String(form.get('body')||'').slice(0,60000),
+                  effective_date: g('effective_date'), status: g('status')==='published' ? 'published' : 'draft',
+                };
+                const fail = async (error, status=400) =>
+                  html(legalEditPage(env,s,session,pol, id ? await versionsOf(id) : [], {error}), status);
+                if(pol.title.length < 3) return fail('Give the policy a title of at least 3 characters.');
+                const sp = slugProblem(pol.slug);
+                if(sp) return fail(sp);
+                if(!/^\d{4}-\d{2}-\d{2}$/.test(pol.effective_date) || isNaN(new Date(pol.effective_date+'T00:00:00Z')))
+                  return fail('Choose a valid effective date.');
+                if(pol.body.trim().length < 20) return fail('The policy body is too short — write the full policy text.');
+                const dupe = await env.DB.prepare('SELECT id,title FROM legal_policies WHERE slug=? AND id<>?').bind(pol.slug, id||0).first();
+                if(dupe) return fail(`That slug is already used by “${dupe.title}”. Choose a different slug.`, 409);
+                let saved;
+                try{
+                  if(id){
+                    const cur = await env.DB.prepare('SELECT * FROM legal_policies WHERE id=?').bind(id).first();
+                    if(!cur) return done('/admin/legal','That policy no longer exists.');
+                    await env.DB.prepare(`UPDATE legal_policies SET slug=?,title=?,summary=?,body=?,effective_date=?,status=?,
+                      published_at=CASE WHEN ?='published' THEN COALESCE(published_at,CURRENT_TIMESTAMP) ELSE published_at END,
+                      updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+                      .bind(pol.slug,pol.title,pol.summary,pol.body,pol.effective_date,pol.status,pol.status,id).run();
+                  } else {
+                    const sortRow = await env.DB.prepare('SELECT COALESCE(MAX(sort),0)+1 n FROM legal_policies').first();
+                    await env.DB.prepare(`INSERT INTO legal_policies(slug,title,summary,body,effective_date,status,sort,published_at)
+                      VALUES(?,?,?,?,?,?,?,CASE WHEN ?='published' THEN CURRENT_TIMESTAMP END)`)
+                      .bind(pol.slug,pol.title,pol.summary,pol.body,pol.effective_date,pol.status,sortRow?sortRow.n:99,pol.status).run();
+                  }
+                }catch(e){
+                  if(/unique|constraint/i.test(String(e&&e.message||e)))
+                    return fail('That slug is already in use. Choose a different slug.', 409);
+                  throw e;
+                }
+                saved = await env.DB.prepare('SELECT * FROM legal_policies WHERE slug=?').bind(pol.slug).first();
+                const vno = await snapshotPolicy(env, saved, id ? 'save' : 'create', session.email);
+                await logAudit(env, session.email, id ? 'legal.update' : 'legal.create',
+                  `${saved.title} (/${saved.slug}, ${saved.status}, v${vno})`);
+                return done('/admin/legal/'+saved.id, `Policy saved as version ${vno} (${saved.status}).`);
+              }
+              if(path==='/admin/legal/publish' || path==='/admin/legal/unpublish'){
+                const publish = path.endsWith('/publish');
+                const cur = await env.DB.prepare('SELECT * FROM legal_policies WHERE id=?').bind(g('id')).first();
+                if(!cur) return done('/admin/legal','That policy no longer exists.');
+                await env.DB.prepare(`UPDATE legal_policies SET status=?,
+                  published_at=CASE WHEN ?='published' THEN CURRENT_TIMESTAMP ELSE published_at END,
+                  updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+                  .bind(publish?'published':'draft', publish?'published':'draft', cur.id).run();
+                const saved = await env.DB.prepare('SELECT * FROM legal_policies WHERE id=?').bind(cur.id).first();
+                const vno = await snapshotPolicy(env, saved, publish?'publish':'unpublish', session.email);
+                await logAudit(env, session.email, publish?'legal.publish':'legal.unpublish',
+                  `${saved.title} (/${saved.slug}, v${vno})`);
+                return done('/admin/legal', publish
+                  ? `“${saved.title}” is now published at /${saved.slug}.`
+                  : `“${saved.title}” is unpublished and hidden from the public.`);
+              }
+              if(path==='/admin/legal/restore'){
+                const cur = await env.DB.prepare('SELECT * FROM legal_policies WHERE id=?').bind(g('id')).first();
+                const ver = await env.DB.prepare('SELECT * FROM legal_policy_versions WHERE id=? AND policy_id=?')
+                  .bind(g('version_id'), g('id')).first();
+                if(!cur || !ver) return done('/admin/legal','That policy version no longer exists.');
+                const sp = slugProblem(ver.slug);
+                if(sp) return done('/admin/legal/'+cur.id, 'Restore blocked: '+sp);
+                const dupe = await env.DB.prepare('SELECT id,title FROM legal_policies WHERE slug=? AND id<>?').bind(ver.slug, cur.id).first();
+                if(dupe) return done('/admin/legal/'+cur.id,
+                  `Restore blocked: the slug /${ver.slug} is now used by “${dupe.title}”. Rename that policy first.`);
+                await env.DB.prepare(`UPDATE legal_policies SET slug=?,title=?,summary=?,body=?,effective_date=?,status=?,
+                  published_at=CASE WHEN ?='published' THEN COALESCE(published_at,CURRENT_TIMESTAMP) ELSE published_at END,
+                  updated_at=CURRENT_TIMESTAMP WHERE id=?`)
+                  .bind(ver.slug,ver.title,ver.summary,ver.body,ver.effective_date,ver.status,ver.status,cur.id).run();
+                const saved = await env.DB.prepare('SELECT * FROM legal_policies WHERE id=?').bind(cur.id).first();
+                const vno = await snapshotPolicy(env, saved, 'restore', session.email);
+                await logAudit(env, session.email, 'legal.restore',
+                  `${saved.title} (/${saved.slug}, restored v${ver.version_no} as v${vno}, ${saved.status})`);
+                return done('/admin/legal/'+cur.id, `Restored version ${ver.version_no} as new version ${vno} (${saved.status}).`);
+              }
+              return html('Not found',404);
+            }
             if(path==='/admin/content'){
               const stmts=Object.keys(SEED_SETTINGS).map(k=>env.DB.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k,g(k)));
               await env.DB.batch(stmts); settingsCache = null; return done('/admin/content','Content saved.');
@@ -1214,6 +1470,14 @@ export default {
       }
       const page = await simplePage(env,s,path);
       if(page) return html(page);
+      if(path==='/legal') return html(await legalCentrePage(env,s));
+      const legalMatch = path.match(/^\/([a-z0-9]+(?:-[a-z0-9]+)*)$/);
+      if(legalMatch){
+        const pol = await env.DB.prepare("SELECT * FROM legal_policies WHERE slug=? AND status='published'").bind(legalMatch[1]).first();
+        if(pol) return html(legalPolicyPage(env,s,pol,await publishedPolicies(env)));
+        // Draft policies fall through to the public 404: not listed, not
+        // guessable, previewable only from the admin CMS.
+      }
       return html(layout(env,s,{title:'Not Found',path,body:pagehead('404','Page not found','The page you are looking for does not exist.')+`<section><div class="wrap"><a class="btn" href="/">Back home</a></div></section>`}),404);
     }catch(e){
       alertError(env,ctx,path,e);
@@ -1222,7 +1486,7 @@ export default {
   },
   async scheduled(event, env, ctx){
     await ensureSeed(env);
-    const tables=['settings','programmes','news','partners','impact_stats','stories','submissions','subscribers','donations','images'];
+    const tables=['settings','programmes','news','partners','impact_stats','stories','submissions','subscribers','donations','images','legal_policies','legal_policy_versions','audit'];
     const out={exported_at:now(),version:VERSION};
     for(const t of tables){ const r=await env.DB.prepare(`SELECT * FROM ${t}`).all(); out[t]=r.results; }
     await env.UPLOADS.put(`backups/kindline-${now().slice(0,10)}.json`, JSON.stringify(out), {httpMetadata:{contentType:'application/json'}});

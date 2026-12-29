@@ -5,7 +5,7 @@ let pass = 0, fail = 0;
 const ok = (name, cond, extra='') => { if(cond){pass++;console.log('PASS',name);} else {fail++;console.log('FAIL',name,extra);} };
 const get = async p => { const r = await fetch(BASE+p); return {r, t: await r.text()}; };
 
-for (const p of ['/','/about','/programmes','/programmes/wesap','/impact','/partners','/news','/news/welcome','/get-involved','/volunteer','/donate','/contact','/privacy','/terms','/status','/robots.txt','/sitemap.xml','/logo.png','/og-image.jpg','/manifest.webmanifest','/sw.js','/app.js','/icon-192.png']){
+for (const p of ['/','/about','/programmes','/programmes/wesap','/impact','/partners','/news','/news/welcome','/get-involved','/volunteer','/donate','/contact','/legal','/privacy','/terms','/cookies','/donations-policy','/safeguarding','/complaints','/accessibility','/data-rights','/volunteer-code','/status','/robots.txt','/sitemap.xml','/logo.png','/og-image.jpg','/manifest.webmanifest','/sw.js','/app.js','/icon-192.png']){
   const {r} = await get(p); ok('GET '+p, r.status===200, 'status '+r.status);
 }
 const home = await get('/');
@@ -20,28 +20,28 @@ ok('donate FNB block', donate.t.includes('63198221946'));
 const contact = await get('/contact');
 ok('contact service area', contact.t.includes('Chibombo District, Central Province') && contact.t.includes('Mtendere'));
 const health = await get('/api/health');
-ok('health v1.3.0', health.t.includes('"version":"1.3.0"') && health.t.includes('"db":"ok"'), health.t);
+ok('health v1.4.0', health.t.includes('"version":"1.4.0"') && health.t.includes('"db":"ok"'), health.t);
 ok('health no-store', (health.r.headers.get('cache-control')||'').includes('no-store'));
 const csp = home.r.headers.get('content-security-policy')||'';
 ok('security headers', csp.includes("script-src 'self';") && csp.includes("frame-ancestors 'none'") && csp.includes("base-uri 'self'") && csp.includes("form-action 'self'") && csp.includes("object-src 'none'") && csp.includes('img-src') && csp.includes('https:'), csp);
 ok('hsts + frame deny + permissions', (home.r.headers.get('strict-transport-security')||'').includes('max-age=') && home.r.headers.get('x-frame-options')==='DENY' && (home.r.headers.get('permissions-policy')||'').includes('camera=()'));
 ok('html no-store', (home.r.headers.get('cache-control')||'').includes('no-store'));
-ok('external app.js, no inline script', home.t.includes('/app.js?v=1.3.0') && !home.t.includes('<script>') && home.t.includes('manifest.webmanifest') && home.t.includes('name="app-version" content="1.3.0"'));
+ok('external app.js, no inline script', home.t.includes('/app.js?v=1.4.0') && !home.t.includes('<script>') && home.t.includes('manifest.webmanifest') && home.t.includes('name="app-version" content="1.4.0"'));
 ok('honeypot present', home.t.includes('name="website"') && donate.t.includes('name="website"') && contact.t.includes('name="website"'));
 const manifest = await get('/manifest.webmanifest');
 ok('manifest valid', (manifest.r.headers.get('content-type')||'').includes('manifest') && manifest.t.includes('Kindline') && manifest.t.includes('512x512'));
 const sw = await get('/sw.js');
-ok('service worker', sw.t.includes('kindline-v1.3.0') && (sw.r.headers.get('cache-control')||'').includes('no-cache'));
-const appjs = await get('/app.js?v=1.3.0');
+ok('service worker', sw.t.includes('kindline-v1.4.0') && (sw.r.headers.get('cache-control')||'').includes('no-cache'));
+const appjs = await get('/app.js?v=1.4.0');
 ok('versioned asset immutable', (appjs.r.headers.get('cache-control')||'').includes('immutable'));
 const logo = await get('/logo-mark.png');
 ok('static asset cache', (logo.r.headers.get('cache-control')||'').includes('max-age=86400') && (logo.r.headers.get('cache-control')||'').includes('stale-while-revalidate=604800'));
 const status = await get('/status');
-ok('status page', status.r.status===200 && status.t.includes('1.3.0') && status.t.includes('Database'));
+ok('status page', status.r.status===200 && status.t.includes('1.4.0') && status.t.includes('Database'));
 const news = await get('/news');
 ok('readable news date', /\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}/.test(news.t));
 
-for (const p of ['/about/','/programmes/','/programmes/wesap/','/impact/','/partners/','/news/','/news/welcome/','/get-involved/','/volunteer/','/donate/','/contact/','/privacy/','/terms/','/admin/login/']){
+for (const p of ['/about/','/programmes/','/programmes/wesap/','/impact/','/partners/','/news/','/news/welcome/','/get-involved/','/volunteer/','/donate/','/contact/','/legal/','/privacy/','/terms/','/cookies/','/admin/login/']){
   const {r} = await get(p); ok('GET slash '+p, r.status===200, 'status '+r.status);
 }
 ok('home ux shell', home.t.includes('logo-mark.png') && home.t.includes('Skip to content') && home.t.includes('menuBtn') && home.t.includes('pathways'));
@@ -86,7 +86,7 @@ if (PW){
   const cookie = (r.headers.get('set-cookie')||'').split(';')[0];
   ok('admin login', r.status===303 && cookie.includes('kc_session'), 'status '+r.status);
   const H = {cookie};
-  for (const p of ['/admin','/admin/content','/admin/programmes','/admin/news','/admin/partners','/admin/impact','/admin/images','/admin/submissions','/admin/donations','/admin/subscribers','/admin/users','/admin/account']){
+  for (const p of ['/admin','/admin/content','/admin/legal','/admin/programmes','/admin/news','/admin/partners','/admin/impact','/admin/images','/admin/submissions','/admin/donations','/admin/subscribers','/admin/users','/admin/account']){
     const rr = await fetch(BASE+p,{headers:H}); ok('admin GET '+p, rr.status===200, 'status '+rr.status);
   }
   const dash = await (await fetch(BASE+'/admin/images',{headers:H})).text();
