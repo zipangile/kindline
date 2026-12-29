@@ -1,0 +1,32 @@
+name = "kindlinecare"
+main = "worker/index.js"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+[assets]
+directory = "public"
+binding = "ASSETS"
+run_worker_first = true
+[[d1_databases]]
+binding = "DB"
+database_name = "kindline-prod"
+database_id = "b8aed19d-95c4-4cac-b2bd-ac0c702b2134"
+migrations_dir = "migrations"
+[[r2_buckets]]
+binding = "UPLOADS"
+bucket_name = "kindline-uploads"
+[triggers]
+crons = ["30 2 * * *"]
+[observability]
+enabled = true
+[vars]
+ADMIN_EMAIL = "admin@kindlinecare.org"
+APP_ENV = "production"
+
+# Cutover done 29 Dec 2026: apex+www attached as Worker custom domains.
+# MX/SPF/DKIM/DMARC/Clerk/Resend records untouched. Rollback: detach these,
+# re-add apex/www CNAME -> kindline-holding.pages.dev, re-attach to Pages.
+routes = [
+  { pattern = "kindlinecare.org", custom_domain = true },
+  { pattern = "www.kindlinecare.org", custom_domain = true },
+]

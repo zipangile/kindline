@@ -1,12 +1,16 @@
 {
-  "name": "tmp-app",
-  "version": "0.2.1",
+  "name": "kindlinecare",
+  "version": "1.0.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "worker:dev": "wrangler dev --config wrangler.preview.toml --local",
+    "worker:deploy:preview": "wrangler deploy --config wrangler.preview.toml",
+    "worker:deploy": "wrangler deploy --config wrangler.production.toml",
+    "test:worker": "node test/e2e.mjs"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",
@@ -34,6 +38,7 @@
     "eslint-config-next": "16.2.4",
     "prisma": "^5.22.0",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^4.177.0"
   }
 }
