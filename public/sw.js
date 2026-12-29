@@ -1,13 +1,13 @@
-// Kindline Care Foundation service worker v1.6.1
+// Kindline Care Foundation service worker v1.7.0
 // Network-first HTML, stale-while-revalidate static assets.
 // Never intercepts admin, API, uploads or non-GET requests.
-const CACHE = 'kindline-v1.6.1';
+const CACHE = 'kindline-v1.7.0';
 const STATIC_RE = /\.(?:css|js|png|jpe?g|webp|gif|svg|ico|woff2?|webmanifest)$/i;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE)
-      .then((cache) => cache.addAll(['/app.js?v=1.6.1', '/logo-mark-128.png', '/icon-192.png', '/manifest.webmanifest']))
+      .then((cache) => cache.addAll(['/app.js?v=1.7.0', '/logo-mark-128.png', '/icon-192.png', '/manifest.webmanifest']))
       .catch(() => {})
       .then(() => self.skipWaiting())
   );

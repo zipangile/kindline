@@ -1,9 +1,9 @@
 // Kindline Care Foundation — Cloudflare Worker (D1 + R2 + Static Assets)
-// v1.6.1 logo/nav padding fix (nav horizontal padding restored, logo marks unrotated + aspect-locked) 29 Dec 2026; v1.6.0 Friends page (Donate renamed, /donate redirects) + Flutterwave & DPO Pay alongside Lenco in Admin Payment settings (per-gateway enable/Demo-Live, encrypted keys, hosted checkout, webhook/callback re-verification) 29 Dec 2026; v1.5.0 production Lenco self-serve (Admin Payment settings, MoMo collect/verify, webhook re-verification) + backup-exposure fix + hardening 29 Dec 2026; v1.4.3 viewport/media scaling sweep; v1.4.2 must-change temporary password on first sign-in 29 Dec 2026; v1.4.0 Legal Policies CMS + legal centre 29 Dec 2026; v1.3.0 admin account self-service; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
+// v1.7.0 official blue brand (purple retired) + Admin Social Links (7 platforms, SVG icons header/footer/contact) 29 Dec 2026; v1.6.1 logo/nav padding fix (nav horizontal padding restored, logo marks unrotated + aspect-locked) 29 Dec 2026; v1.6.0 Friends page (Donate renamed, /donate redirects) + Flutterwave & DPO Pay alongside Lenco in Admin Payment settings (per-gateway enable/Demo-Live, encrypted keys, hosted checkout, webhook/callback re-verification) 29 Dec 2026; v1.5.0 production Lenco self-serve (Admin Payment settings, MoMo collect/verify, webhook re-verification) + backup-exposure fix + hardening 29 Dec 2026; v1.4.3 viewport/media scaling sweep; v1.4.2 must-change temporary password on first sign-in 29 Dec 2026; v1.4.0 Legal Policies CMS + legal centre 29 Dec 2026; v1.3.0 admin account self-service; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
 import { scryptSync, randomBytes, createHmac, createHash, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { SEED_LEGAL_POLICIES, LEGAL_EFFECTIVE_DATE, slugProblem, renderPolicyBody } from './legal-policies.js';
 
-const VERSION = '1.6.1';
+const VERSION = '1.7.0';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const slugify = s => String(s||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80) || 'item';
 const now = () => new Date().toISOString();
@@ -52,6 +52,13 @@ const SEED_SETTINGS = {
   facebook:'https://www.facebook.com/YouthCareFoundation/',
   linkedin:'https://www.linkedin.com/company/kindline-care-foundation/',
   tiktok:'https://www.tiktok.com/@kindlinecarefoundation',
+  social_facebook_url:'https://www.facebook.com/YouthCareFoundation/', social_facebook_enabled:'1',
+  social_instagram_url:'', social_instagram_enabled:'0',
+  social_x_url:'', social_x_enabled:'0',
+  social_linkedin_url:'https://www.linkedin.com/company/kindline-care-foundation/', social_linkedin_enabled:'1',
+  social_tiktok_url:'https://www.tiktok.com/@kindlinecarefoundation', social_tiktok_enabled:'1',
+  social_youtube_url:'', social_youtube_enabled:'0',
+  social_whatsapp_url:'', social_whatsapp_enabled:'0',
   donate_note:'Every amount helps. Online giving is currently in demo mode while the foundation completes its payment setup — no money moves through this form yet. Bank transfer details below are live.',
   bank_name:'FIRST NATIONAL BANK (FNB)', bank_account_name:'KINDLINE CARE FOUNDATION',
   bank_account_no:'63198221946', bank_branch:'CAIRO ROAD 260050', bank_swift:'FIRNZMLX',
@@ -173,7 +180,7 @@ async function settings(env){
   if (settingsCache && Date.now()-settingsCache.at < 30000) return settingsCache.value;
   const rows = await env.DB.prepare('SELECT k,v FROM settings').all();
   const s = {...SEED_SETTINGS};
-  for (const r of rows.results || []) if (r.v !== '' && !SECRET_SETTING_KEYS.has(r.k)) s[r.k] = r.v; // encrypted payment keys never merge into site settings
+  for (const r of rows.results || []) if ((r.v !== '' || r.k.startsWith('social_')) && !SECRET_SETTING_KEYS.has(r.k)) s[r.k] = r.v; // encrypted payment keys never merge into site settings
   settingsCache = {at: Date.now(), value: s};
   return s;
 }
@@ -515,6 +522,58 @@ async function imageFor(env, slot){
   const def = IMAGE_SLOTS.find(i => i[0] === slot);
   return def ? def[2] : '';
 }
+
+/* Social links (v1.7.0): editable in Admin -> Social Links, stored as
+   social_<id>_url / social_<id>_enabled settings (no redeploy). Empty or
+   disabled links are hidden everywhere. Legacy facebook/linkedin/tiktok
+   settings remain as fallback until the social keys are first saved. */
+const SOCIAL_PLATFORMS = [
+  ['facebook','Facebook',['facebook.com','fb.com','fb.watch'],'https://www.facebook.com/YourPage'],
+  ['instagram','Instagram',['instagram.com'],'https://www.instagram.com/yourhandle'],
+  ['x','X',['x.com','twitter.com'],'https://x.com/yourhandle'],
+  ['linkedin','LinkedIn',['linkedin.com'],'https://www.linkedin.com/company/your-company/'],
+  ['tiktok','TikTok',['tiktok.com'],'https://www.tiktok.com/@yourhandle'],
+  ['youtube','YouTube',['youtube.com','youtu.be'],'https://www.youtube.com/@yourchannel'],
+  ['whatsapp','WhatsApp',['wa.me','api.whatsapp.com','chat.whatsapp.com','whatsapp.com'],'https://wa.me/260900000000'],
+];
+const SOCIAL_ICONS = {
+  facebook:'<path d="M13.5 21v-7h2.4l.4-3h-2.8V9.1c0-.9.3-1.5 1.6-1.5h1.3V4.9c-.6-.1-1.4-.2-2.2-.2-2.2 0-3.7 1.3-3.7 3.8V11H8v3h2.5v7h3z"/>',
+  instagram:'<rect x="3.5" y="3.5" width="17" height="17" rx="4.5" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="17.2" cy="6.8" r="1.3"/>',
+  x:'<path d="M17.7 3H21l-7.3 8.3L22 21h-6.7l-5.2-6.3L4.2 21H1l7.8-8.9L2 3h6.9l4.7 5.7L17.7 3zm-1.2 16h1.9L7.1 4.9H5.1L16.5 19z"/>',
+  linkedin:'<path d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9h4v12H3zM9 9h3.8v1.7h.1c.5-1 1.8-2 3.8-2 4 0 4.8 2.6 4.8 6V21h-4v-5.5c0-1.3 0-3-1.9-3s-2.2 1.4-2.2 2.9V21H9z"/>',
+  tiktok:'<path d="M16.6 3c.4 2 1.8 3.6 3.9 3.9v3c-1.5 0-2.9-.5-3.9-1.3v6.6c0 3.4-2.4 5.8-5.7 5.8A5.6 5.6 0 0 1 5.2 15c0-3.2 2.6-5.7 5.9-5.5v3.1c-1.5-.3-2.9.7-2.9 2.3 0 1.4 1.1 2.5 2.6 2.5 1.6 0 2.7-1.1 2.7-2.9V3h3.1z"/>',
+  youtube:'<path d="M22 8.2a2.8 2.8 0 0 0-2-2C18.3 5.8 12 5.8 12 5.8s-6.3 0-8 .4a2.8 2.8 0 0 0-2 2A29 29 0 0 0 1.6 12 29 29 0 0 0 2 15.8a2.8 2.8 0 0 0 2 2c1.7.4 8 .4 8 .4s6.3 0 8-.4a2.8 2.8 0 0 0 2-2 29 29 0 0 0 .4-3.8 29 29 0 0 0-.4-3.8zM9.8 15.3V8.7L15.5 12z"/>',
+  whatsapp:'<path d="M12 2.8a9.2 9.2 0 0 0-7.9 13.9L2.8 21.2l4.6-1.2A9.2 9.2 0 1 0 12 2.8zm5.2 13.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.4-.7-2.9-1.2-4.7-4.1-4.9-4.3-.1-.2-1.1-1.5-1.1-2.9s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.9 2.1c.1.2.1.4 0 .6l-.4.6-.4.5c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1.1 2.2 1.4 2.5 1.6.3.1.5.1.7-.1l1-1.2c.2-.3.4-.2.7-.1l2.1 1c.3.2.5.3.6.4 0 .1 0 .7-.2 1.2z"/>',
+};
+const socialIcon = id => `<svg class="socIc" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">${SOCIAL_ICONS[id]||''}</svg>`;
+function socialUrl(s, id){
+  const v = s['social_'+id+'_url'];
+  return (v === undefined ? (s[id] || '') : v).trim();
+}
+function socialLinks(s){
+  return SOCIAL_PLATFORMS
+    .map(([id,label]) => ({id,label,url:socialUrl(s,id),enabled:s['social_'+id+'_enabled'] !== '0'}))
+    .filter(l => l.enabled && /^https:\/\//i.test(l.url));
+}
+const socialsHtml = (s, cls='socials') => {
+  const links = socialLinks(s);
+  return links.length ? `<div class="${cls}">${links.map(l=>`<a href="${esc(l.url)}" rel="noopener" target="_blank" aria-label="Kindline Care Foundation on ${l.label}">${socialIcon(l.id)}<span>${l.label}</span></a>`).join('')}</div>` : '';
+};
+const headSocialsHtml = s => {
+  const links = socialLinks(s);
+  return links.length ? `<div class="headSocials">${links.map(l=>`<a href="${esc(l.url)}" rel="noopener" target="_blank" aria-label="Kindline Care Foundation on ${l.label}" title="${l.label}">${socialIcon(l.id)}</a>`).join('')}</div>` : '';
+};
+function socialUrlProblem(id, label, hosts, url){
+  if (!url) return '';
+  if (url.length > 300) return label + ' link is too long.';
+  let u; try { u = new URL(url); } catch { return label + ' link is not a valid URL — paste the full https:// address.'; }
+  if (u.protocol !== 'https:') return label + ' link must start with https://.';
+  const host = u.hostname.toLowerCase().replace(/^www\./,'');
+  if (!hosts.some(h => host === h || host.endsWith('.'+h)))
+    return label + ' link must be a ' + hosts[0] + ' address.';
+  return '';
+}
+
 const ICONS = {
   heart:'<path d="M12 21s-7.5-4.9-10-9.3C.4 8.6 2.3 5 5.7 5c2 0 3.4 1.1 4.3 2.4h4C15 6.1 16.4 5 18.3 5c3.4 0 5.3 3.6 3.7 6.7C19.5 16.1 12 21 12 21z" transform="scale(.92) translate(1,0)"/>',
   book:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V4H6.5A2.5 2.5 0 0 0 4 6.5v13zM4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/>',
@@ -534,52 +593,53 @@ const ICONS = {
   money:'<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="3"/>',
   lock:'<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
   menu:'<path d="M4 7h16M4 12h16M4 17h16"/>',
+  share:'<circle cx="6" cy="12" r="2.6"/><circle cx="17.5" cy="5.5" r="2.6"/><circle cx="17.5" cy="18.5" r="2.6"/><path d="m8.3 10.8 6.9-4M8.3 13.2l6.9 4"/>',
   x:'<path d="M6 6l12 12M18 6L6 18"/>',
 };
 const icon = (name, cls='ic') => `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]||ICONS.heart}</svg>`;
 
 const CSS = `
-:root{--mag:#a63d7c;--plum:#7e2a5f;--org:#f7941d;--orgd:#a85a00;--grn:#00a651;--grnd:#00703a;--blu:#0072bc;--blud:#005a96;--ink:#1c2733;--mut:#52616f;--bg:#fbf6ee;--paper:#fffdf9;--card:#fff;--line:#eadfce;--serif:Georgia,'Iowan Old Style','Times New Roman',serif;--sans:ui-sans-system,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;--shadow:0 18px 44px rgba(28,39,51,.10);--r:20px}
+:root{--brand:#0072bc;--brandd:#005a96;--org:#f7941d;--orgd:#a85a00;--grn:#00a651;--grnd:#00703a;--blu:#0072bc;--blud:#005a96;--ink:#1c2733;--mut:#52616f;--bg:#fbf6ee;--paper:#fffdf9;--card:#fff;--line:#eadfce;--serif:Georgia,'Iowan Old Style','Times New Roman',serif;--sans:ui-sans-system,system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;--shadow:0 18px 44px rgba(28,39,51,.10);--r:20px}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;font-family:var(--sans);color:var(--ink);background:var(--bg);line-height:1.65;font-size:16.5px;-webkit-font-smoothing:antialiased}
-::selection{background:#f6d9e8}
+::selection{background:#d3e7f6}
 a{color:var(--blud);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:3px}
 :focus-visible{outline:3px solid var(--org);outline-offset:2px;border-radius:6px}
 .skip{position:absolute;left:-9999px;top:0;background:var(--ink);color:#fff;padding:10px 18px;z-index:200;border-radius:0 0 12px 0;font-weight:700}
 .skip:focus{left:0;color:#fff}
 .wrap{max-width:1200px;margin:0 auto;padding:0 24px}
-.rainbow{height:5px;background:linear-gradient(90deg,var(--mag) 0 25%,var(--org) 25% 50%,var(--grn) 50% 75%,var(--blu) 75% 100%)}
+.rainbow{height:5px;background:linear-gradient(90deg,var(--brand) 0 25%,var(--org) 25% 50%,var(--grn) 50% 75%,var(--blu) 75% 100%)}
 header.site{position:sticky;top:0;z-index:100;background:rgba(251,246,238,.88);backdrop-filter:blur(14px) saturate(1.4);border-bottom:1px solid rgba(234,223,206,.9)}
-.nav{display:flex;align-items:center;gap:14px;padding:12px 24px}
+.nav{display:flex;align-items:center;gap:10px;padding:12px 24px}
 .brand{display:flex;align-items:center;gap:12px;color:var(--ink);flex:none}
 .brand:hover{text-decoration:none}
 .brand img{height:50px;width:50px;aspect-ratio:1;object-fit:contain;flex:none}
-.brand .wm{font-family:var(--serif);font-size:24px;line-height:1;color:var(--plum);letter-spacing:.01em}
+.brand .wm{font-family:var(--serif);font-size:24px;line-height:1;color:var(--brandd);letter-spacing:.01em}
 .brand .wm b{font-weight:400}
 .brand small{display:block;font-family:var(--sans);font-weight:800;color:var(--grnd);font-size:10.5px;letter-spacing:.34em;margin-top:4px}
 nav.main{margin-left:auto;display:flex;gap:2px;align-items:center}
-nav.main a{color:var(--ink);font-weight:600;padding:9px 12px;border-radius:999px;font-size:15px;position:relative}
+nav.main a{color:var(--ink);font-weight:600;padding:9px 9px;border-radius:999px;font-size:14.5px;position:relative;white-space:nowrap}
 nav.main a:hover{background:#f7ead9;text-decoration:none}
-nav.main a[aria-current="page"]{color:var(--plum);background:#f9e8f1}
-nav.main a[aria-current="page"]::after{content:"";position:absolute;left:14px;right:14px;bottom:4px;height:3px;border-radius:3px;background:linear-gradient(90deg,var(--mag),var(--org))}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;background:linear-gradient(135deg,var(--mag),var(--plum));color:#fff!important;font-weight:700;padding:14px 28px;border-radius:999px;border:0;cursor:pointer;font-size:16px;font-family:inherit;box-shadow:0 12px 26px rgba(126,42,95,.28);transition:transform .18s ease,box-shadow .18s ease}
-.btn:hover{text-decoration:none;transform:translateY(-2px);box-shadow:0 16px 32px rgba(126,42,95,.34)}
+nav.main a[aria-current="page"]{color:var(--brandd);background:#e2eff9}
+nav.main a[aria-current="page"]::after{content:"";position:absolute;left:14px;right:14px;bottom:4px;height:3px;border-radius:3px;background:linear-gradient(90deg,var(--brand),var(--org))}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;background:linear-gradient(135deg,var(--brand),var(--brandd));color:#fff!important;font-weight:700;padding:14px 28px;border-radius:999px;border:0;cursor:pointer;font-size:16px;font-family:inherit;box-shadow:0 12px 26px rgba(0,90,150,.28);transition:transform .18s ease,box-shadow .18s ease}
+.btn:hover{text-decoration:none;transform:translateY(-2px);box-shadow:0 16px 32px rgba(0,90,150,.34)}
 .btn:active{transform:translateY(0)}
 .btn .ic{transition:transform .18s ease}.btn:hover .ic{transform:translateX(3px)}
-.btn.alt{background:transparent;color:var(--plum)!important;box-shadow:inset 0 0 0 2px var(--mag)}
-.btn.alt:hover{background:#f9e8f1}
+.btn.alt{background:transparent;color:var(--brandd)!important;box-shadow:inset 0 0 0 2px var(--brand)}
+.btn.alt:hover{background:#e2eff9}
 .btn.blue{background:linear-gradient(135deg,var(--blu),var(--blud));box-shadow:0 12px 26px rgba(0,90,150,.26)}
-.btn.white{background:#fff;color:var(--plum)!important;box-shadow:0 12px 26px rgba(0,0,0,.18)}
-.btn.donate{margin-left:10px;padding:12px 24px;flex:none}
+.btn.white{background:#fff;color:var(--brandd)!important;box-shadow:0 12px 26px rgba(0,0,0,.18)}
+.btn.donate{margin-left:4px;padding:11px 20px;flex:none}
 .menuBtn{display:none;margin-left:auto;background:#fff;border:1.5px solid var(--line);border-radius:12px;width:48px;height:48px;cursor:pointer;align-items:center;justify-content:center;color:var(--ink)}
 .menuBtn svg{width:24px;height:24px}
 .drawer{display:none}
-.hero{position:relative;overflow:hidden;background:radial-gradient(720px 460px at 88% -10%,#fbe3c8 0,transparent 60%),radial-gradient(640px 520px at -12% 110%,#f6dcec 0,transparent 55%),var(--bg)}
+.hero{position:relative;overflow:hidden;background:radial-gradient(720px 460px at 88% -10%,#fbe3c8 0,transparent 60%),radial-gradient(640px 520px at -12% 110%,#d9ebf8 0,transparent 55%),var(--bg)}
 .heroGrid{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:center;padding:72px 0 84px}
 .eyebrow{display:inline-flex;align-items:center;gap:10px;text-transform:uppercase;letter-spacing:.22em;font-weight:800;font-size:12px;color:var(--orgd)}
-.eyebrow::before{content:"";width:34px;height:3px;border-radius:3px;background:linear-gradient(90deg,var(--mag),var(--org))}
+.eyebrow::before{content:"";width:34px;height:3px;border-radius:3px;background:linear-gradient(90deg,var(--brand),var(--org))}
 .hero h1{font-family:var(--serif);font-weight:400;font-size:clamp(44px,5.6vw,72px);line-height:1.04;margin:20px 0 22px;letter-spacing:-.01em}
-.hero h1 em{font-style:italic;color:var(--plum)}
+.hero h1 em{font-style:italic;color:var(--brandd)}
 .hero .sub2{font-size:20px;color:var(--mut);max-width:560px;margin:0}
 .heroMeta{display:flex;gap:10px;flex-wrap:wrap;margin-top:30px}
 .chip{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:8px 16px;font-size:14px;font-weight:650;color:var(--ink)}
@@ -588,9 +648,9 @@ nav.main a[aria-current="page"]::after{content:"";position:absolute;left:14px;ri
 .heroArt .frame{position:relative;z-index:1;border-radius:220px 220px 28px 28px;overflow:hidden;box-shadow:var(--shadow);aspect-ratio:4/4.6;max-height:600px;width:100%}
 .heroArt .frame img{width:100%;height:100%;object-fit:cover;object-position:62% 50%;display:block;transform:scale(1.02)}
 .heroArt::before{content:"";position:absolute;inset:22px -22px -22px 22px;border:3px solid var(--org);border-radius:220px 220px 28px 28px;opacity:.55;pointer-events:none}
-.heroArt::after{content:"";position:absolute;z-index:0;inset:-24px 40% auto -24px;height:120px;background:radial-gradient(circle,#f3c6dc 2.2px,transparent 2.6px);background-size:18px 18px;opacity:.7;pointer-events:none}
+.heroArt::after{content:"";position:absolute;z-index:0;inset:-24px 40% auto -24px;height:120px;background:radial-gradient(circle,#bcdcf3 2.2px,transparent 2.6px);background-size:18px 18px;opacity:.7;pointer-events:none}
 .heroCard{position:absolute;z-index:2;left:-34px;bottom:38px;background:rgba(255,255,255,.96);border:1px solid var(--line);border-radius:18px;padding:16px 20px;box-shadow:var(--shadow);max-width:290px}
-.heroCard b{font-family:var(--serif);font-weight:400;font-size:20px;color:var(--plum);display:block;line-height:1.25}
+.heroCard b{font-family:var(--serif);font-weight:400;font-size:20px;color:var(--brandd);display:block;line-height:1.25}
 .heroCard span{font-size:13.5px;color:var(--mut)}
 .pathways{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin:-42px 0 0;position:relative;z-index:2}
 .path{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:24px;display:flex;gap:16px;align-items:flex-start;color:var(--ink);box-shadow:0 12px 30px rgba(28,39,51,.07);transition:transform .18s ease,box-shadow .18s ease}
@@ -602,9 +662,9 @@ section.white{background:var(--paper)}
 section.tight{padding:56px 0}
 .secHead{max-width:760px;margin-bottom:44px}
 .secHead.center{margin-left:auto;margin-right:auto;text-align:center}
-.secHead.center .eyebrow::after{content:"";width:34px;height:3px;border-radius:3px;background:linear-gradient(90deg,var(--org),var(--mag))}
+.secHead.center .eyebrow::after{content:"";width:34px;height:3px;border-radius:3px;background:linear-gradient(90deg,var(--org),var(--brand))}
 h2.sec{font-family:var(--serif);font-weight:400;font-size:clamp(32px,4vw,48px);margin:14px 0 12px;line-height:1.12;letter-spacing:-.01em}
-h2.sec em{font-style:italic;color:var(--plum)}
+h2.sec em{font-style:italic;color:var(--brandd)}
 .lead{color:var(--mut);font-size:18.5px;margin:0}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:26px}
 .gridNews{grid-template-columns:repeat(auto-fill,minmax(320px,384px))}
@@ -615,12 +675,12 @@ h2.sec em{font-style:italic;color:var(--plum)}
 .card .thumb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .5s ease}
 .card:hover .thumb img{transform:scale(1.06)}
 .card .thumb::after{content:"";position:absolute;inset:auto 0 0;height:56px;background:linear-gradient(transparent,rgba(20,16,24,.42))}
-.card .thumb .tag{position:absolute;left:16px;bottom:14px;z-index:2;background:rgba(255,255,255,.94);color:var(--plum);font-weight:800;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;padding:6px 12px;border-radius:999px}
+.card .thumb .tag{position:absolute;left:16px;bottom:14px;z-index:2;background:rgba(255,255,255,.94);color:var(--brandd);font-weight:800;font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;padding:6px 12px;border-radius:999px}
 .card .pad{padding:26px;display:flex;flex-direction:column;flex:1}
 .card h3{margin:0 0 10px;font-size:22px;line-height:1.3;font-family:var(--serif);font-weight:400}
-.card h3 a{color:var(--ink)}.card h3 a:hover{color:var(--plum);text-decoration:none}
+.card h3 a{color:var(--ink)}.card h3 a:hover{color:var(--brandd);text-decoration:none}
 .mut{color:var(--mut)}
-.card .more{margin-top:auto;padding-top:16px;font-weight:800;color:var(--plum);display:inline-flex;gap:8px;align-items:center}
+.card .more{margin-top:auto;padding-top:16px;font-weight:800;color:var(--brandd);display:inline-flex;gap:8px;align-items:center}
 .card .more .ic{transition:transform .18s ease}.card:hover .more .ic{transform:translateX(4px)}
 .accentBar{height:5px}
 .split{display:grid;grid-template-columns:1fr 1fr;gap:60px;align-items:center}
@@ -629,7 +689,7 @@ h2.sec em{font-style:italic;color:var(--plum)}
 .photoWrap::after{content:"";position:absolute;inset:auto -18px -18px auto;width:46%;height:46%;border-right:3px solid var(--grn);border-bottom:3px solid var(--grn);border-bottom-right-radius:28px;opacity:.5;pointer-events:none}
 .vm{display:grid;grid-template-columns:1fr 1fr;gap:26px}
 .vmCard{border-radius:26px;padding:38px;position:relative;overflow:hidden}
-.vmCard.vision{background:linear-gradient(140deg,#241a2e,#3d2140);color:#f7eef5}
+.vmCard.vision{background:linear-gradient(140deg,#0e2a42,#123a5c);color:#eef5fb}
 .vmCard.mission{background:#fff;border:1px solid var(--line)}
 .vmCard h3{font-family:var(--serif);font-weight:400;font-size:28px;margin:0 0 14px}
 .vmCard .big{font-family:var(--serif);font-style:italic;font-size:24px;line-height:1.45;margin:0}
@@ -648,9 +708,9 @@ h2.sec em{font-style:italic;color:var(--plum)}
 .partners{display:flex;flex-wrap:wrap;gap:22px;align-items:stretch;justify-content:center}
 .partners a,.partners .plogo{background:#fff;border:1px solid var(--line);border-radius:18px;padding:20px 28px;display:grid;place-items:center}
 .partners img{height:72px;width:auto;object-fit:contain}
-.cta{position:relative;overflow:hidden;background:linear-gradient(125deg,var(--plum),#4a1e46 70%);color:#fff;border-radius:32px;padding:60px;box-shadow:var(--shadow)}
+.cta{position:relative;overflow:hidden;background:linear-gradient(125deg,var(--brandd),#003d66 70%);color:#fff;border-radius:32px;padding:60px;box-shadow:var(--shadow)}
 .cta h2{font-family:var(--serif);font-weight:400;margin:0 0 14px;font-size:clamp(32px,4vw,46px);line-height:1.12}
-.cta p{font-size:18.5px;color:#f3e2ee;max-width:620px;margin:0}
+.cta p{font-size:18.5px;color:#e6f1fa;max-width:620px;margin:0}
 .cta .mark{position:absolute;right:-40px;top:50%;transform:translateY(-50%);width:320px;height:320px;aspect-ratio:1;object-fit:contain;opacity:.16;pointer-events:none}
 .row{display:flex;gap:14px;flex-wrap:wrap;margin-top:30px}
 .newsCard{max-width:640px;margin:52px auto 0;text-align:center;background:#fff;border:1px solid var(--line);border-radius:26px;padding:38px;box-shadow:0 12px 32px rgba(28,39,51,.06)}
@@ -660,21 +720,22 @@ form .field{margin-bottom:18px}
 label{font-weight:700;display:block;margin-bottom:7px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:#3d4b59}
 input,textarea,select{width:100%;padding:14px 16px;border:1.5px solid #ddd2c0;border-radius:14px;font:inherit;background:#fffdf8;color:var(--ink);transition:border-color .15s,box-shadow .15s}
 input::placeholder,textarea::placeholder{color:#93a1ae}
-input:focus,textarea:focus,select:focus{outline:none;border-color:var(--mag);box-shadow:0 0 0 4px rgba(166,61,124,.16);background:#fff}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 4px rgba(0,114,188,.16);background:#fff}
 .formCard{background:#fff;border:1px solid var(--line);border-radius:26px;padding:34px;box-shadow:var(--shadow);position:relative;overflow:hidden}
-.formCard::before{content:"";position:absolute;inset:0 0 auto;height:5px;background:linear-gradient(90deg,var(--mag),var(--org),var(--grn),var(--blu))}
+.formCard::before{content:"";position:absolute;inset:0 0 auto;height:5px;background:linear-gradient(90deg,var(--brand),var(--org),var(--grn),var(--blu))}
 .formCard h3{font-family:var(--serif);font-weight:400;font-size:26px;margin:4px 0 20px}
 .presets{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0 18px}
 .presets button{padding:14px 8px;border-radius:14px;border:2px solid var(--line);background:#fffdf8;font-weight:800;cursor:pointer;font-size:16px;font-family:inherit;transition:all .15s}
-.presets button:hover{border-color:var(--mag);transform:translateY(-2px)}
-.presets button.on{border-color:var(--mag);background:linear-gradient(135deg,var(--mag),var(--plum));color:#fff;box-shadow:0 10px 22px rgba(126,42,95,.3)}
+.presets button:hover{border-color:var(--brand);transform:translateY(-2px)}
+.presets button.on{border-color:var(--brand);background:linear-gradient(135deg,var(--brand),var(--brandd));color:#fff;box-shadow:0 10px 22px rgba(0,90,150,.3)}
 .notice{background:#fff6e3;border:1px solid #f0d9a4;border-left:5px solid var(--org);border-radius:16px;padding:18px 20px}
+.err{background:#fdecec;border:1px solid #f3c2c2;border-left:5px solid #b3261e;border-radius:16px;padding:18px 20px}
 .ok{background:#e9f7ee;border:1px solid #b6e4c8;border-left:5px solid var(--grn);border-radius:16px;padding:18px 20px}
 .bankCard{background:linear-gradient(140deg,#1c2733,#26364a);color:#e8eff6;border-radius:22px;padding:28px;font-size:15.5px;box-shadow:var(--shadow)}
 .bankCard .k{color:#9fb4c8;font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;font-weight:800}
 .bankCard .v{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:17px;margin:2px 0 14px;overflow-wrap:anywhere}
 footer.site{background:#141d28;color:#b9c7d6;padding:72px 0 0;margin-top:0;position:relative}
-footer.site::before{content:"";position:absolute;inset:0 0 auto;height:5px;background:linear-gradient(90deg,var(--mag) 0 25%,var(--org) 25% 50%,var(--grn) 50% 75%,var(--blu) 75%)}
+footer.site::before{content:"";position:absolute;inset:0 0 auto;height:5px;background:linear-gradient(90deg,var(--brand) 0 25%,var(--org) 25% 50%,var(--grn) 50% 75%,var(--blu) 75%)}
 footer.site a{color:#eef4fa}
 .fgrid{display:grid;grid-template-columns:1.6fr .85fr .85fr .95fr 1.25fr;gap:38px}
 .fbrand{display:flex;align-items:center;gap:14px;margin-bottom:18px}
@@ -685,10 +746,20 @@ footer.site h4{color:#fff;font-size:13px;letter-spacing:.16em;text-transform:upp
 footer.site .flinks a{display:block;padding:5px 0;color:#b9c7d6}
 footer.site .flinks a:hover{color:#fff}
 .socials{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
+.socIc{width:19px;height:19px;flex:none}
+.socials a{gap:8px}
+.headSocials{display:flex;gap:4px;align-items:center}
+.headSocials a{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:999px;color:var(--brandd)}
+.headSocials a:hover{background:#e2eff9;text-decoration:none}
+@media(max-width:1180px){.headSocials{display:none}}
 .socials a{border:1px solid #33465c;border-radius:999px;padding:8px 16px;font-weight:650;font-size:14px}
 .socials a:hover{background:#1f2f42;text-decoration:none}
+.lightSocials a{border-color:var(--line);color:var(--brandd);background:#fff}
+.lightSocials a:hover{background:#e2eff9}
+.drawerSocials{margin:10px 4px 4px}
+.drawerSocials a{border:1px solid var(--line);color:var(--brandd)}
 .fbottom{border-top:1px solid #24344a;margin-top:52px;padding:22px 0;display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between;font-size:14px}
-.pagehead{position:relative;overflow:hidden;background:radial-gradient(620px 380px at 92% -20%,#fbe3c8 0,transparent 60%),radial-gradient(520px 420px at -8% 120%,#f6dcec 0,transparent 55%),var(--bg);border-bottom:1px solid var(--line)}
+.pagehead{position:relative;overflow:hidden;background:radial-gradient(620px 380px at 92% -20%,#fbe3c8 0,transparent 60%),radial-gradient(520px 420px at -8% 120%,#d9ebf8 0,transparent 55%),var(--bg);border-bottom:1px solid var(--line)}
 .pagehead .inner{padding:64px 0 58px;max-width:860px}
 .pagehead h1{font-family:var(--serif);font-weight:400;font-size:clamp(38px,5vw,60px);margin:16px 0 14px;line-height:1.08;letter-spacing:-.01em}
 .pagehead .sub2{font-size:19.5px;color:var(--mut);margin:0;max-width:720px}
@@ -728,7 +799,7 @@ input,textarea,select{min-height:48px}
 .toastWrap{position:fixed;left:50%;transform:translateX(-50%);bottom:22px;z-index:300;display:flex;flex-direction:column;gap:10px;align-items:center;width:min(94vw,560px)}
 .toast{display:flex;align-items:center;gap:14px;background:#17222f;color:#fff;border-radius:16px;padding:14px 18px;box-shadow:0 18px 44px rgba(0,0,0,.28);font-weight:650;opacity:0;transform:translateY(14px);transition:opacity .3s ease,transform .3s cubic-bezier(.34,1.56,.64,1);max-width:100%}
 .toast.in{opacity:1;transform:none}
-.toast button{background:linear-gradient(135deg,var(--mag),var(--plum));color:#fff;border:0;border-radius:999px;padding:10px 20px;font-weight:800;cursor:pointer;font-family:inherit;min-height:44px}
+.toast button{background:linear-gradient(135deg,var(--brand),var(--brandd));color:#fff;border:0;border-radius:999px;padding:10px 20px;font-weight:800;cursor:pointer;font-family:inherit;min-height:44px}
 .toast button.toastClose{background:none;padding:6px 8px;font-size:20px;line-height:1;min-height:44px;min-width:44px}
 .successTick{width:76px;height:76px;margin:0 auto 8px}
 .successTick svg{width:100%;height:100%;fill:none;stroke:var(--grn);stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
@@ -741,8 +812,8 @@ input,textarea,select{min-height:48px}
 .linkBtn{background:none;border:0;cursor:pointer;font-weight:700;color:var(--blu);min-height:44px;padding:8px 10px;font-family:inherit}
 .legalNav{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 34px}
 .legalNav a{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border:1.5px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);font-weight:650;font-size:14.5px}
-.legalNav a:hover{border-color:var(--mag);text-decoration:none}
-.legalNav a[aria-current="page"]{background:linear-gradient(135deg,var(--mag),var(--plum));color:#fff;border-color:transparent}
+.legalNav a:hover{border-color:var(--brand);text-decoration:none}
+.legalNav a[aria-current="page"]{background:linear-gradient(135deg,var(--brand),var(--brandd));color:#fff;border-color:transparent}
 .legalMeta{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 30px;color:var(--mut);font-size:14.5px;font-weight:650}
 .legalBody{font-size:17.5px;line-height:1.75;color:#2c3a48;max-width:820px}
 .legalBody p{margin:0 0 18px}
@@ -775,7 +846,7 @@ input,textarea,select{min-height:48px}
 .adminSide .fbrand{margin:0 6px 26px}
 .adminSide nav a{display:flex;align-items:center;min-height:44px;gap:11px;color:#c3d2e2;font-weight:600;font-size:15px;padding:11px 14px;border-radius:12px;margin-bottom:3px}
 .adminSide nav a:hover{background:#21303f;color:#fff;text-decoration:none}
-.adminSide nav a[aria-current="page"]{background:linear-gradient(135deg,var(--mag),var(--plum));color:#fff}
+.adminSide nav a[aria-current="page"]{background:linear-gradient(135deg,var(--brand),var(--brandd));color:#fff}
 .adminSide .who{border-top:1px solid #2a3c50;margin-top:24px;padding:18px 8px 0;font-size:13.5px;word-break:break-all}
 .adminSide .who button{background:none;border:1px solid #3a4f68;color:#fff;border-radius:999px;padding:8px 18px;min-height:44px;font-weight:700;cursor:pointer;margin-top:12px;font-family:inherit}
 .adminMain{padding:44px 44px 72px;min-width:0}
@@ -788,10 +859,10 @@ input,textarea,select{min-height:48px}
 .statGrid .stat{padding:22px}
 .statGrid .stat b{font-size:38px}
 .loginWrap{min-height:100vh;min-height:100svh;display:grid;grid-template-columns:1.1fr .9fr}
-.loginBrand{background:linear-gradient(150deg,#241a2e,#4a1e46 75%);color:#fff;padding:64px;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:hidden}
+.loginBrand{background:linear-gradient(150deg,#0e2a42,#003d66 75%);color:#fff;padding:64px;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:hidden}
 .loginBrand .mark{position:absolute;right:-70px;bottom:-70px;width:380px;height:380px;aspect-ratio:1;object-fit:contain;opacity:.15}
 .loginBrand h1{font-family:var(--serif);font-weight:400;font-size:clamp(38px,4.4vw,58px);line-height:1.08;margin:22px 0 16px}
-.loginBrand p{color:#eed9e8;font-size:18px;max-width:480px}
+.loginBrand p{color:#dbeaf6;font-size:18px;max-width:480px}
 .loginFormSide{display:grid;place-items:center;padding:40px 24px;background:var(--bg)}
 .loginCard{width:100%;max-width:440px}
 @media(max-width:1140px){nav.main a{padding:9px 6px;font-size:14px}.brand .wm{font-size:20px}.brand img{height:44px;width:44px}.btn.donate{padding:11px 18px;margin-left:4px}}
@@ -800,7 +871,7 @@ input,textarea,select{min-height:48px}
  .drawer{display:block;position:absolute;left:16px;right:16px;top:calc(100% + 8px);background:#fff;border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);padding:14px;opacity:0;transform:translateY(-8px);pointer-events:none;transition:opacity .2s ease,transform .2s ease}
  .drawer.open{opacity:1;transform:none;pointer-events:auto}
  .drawer a{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-radius:14px;color:var(--ink);font-weight:650;font-size:17px}
- .drawer a:hover,.drawer a[aria-current="page"]{background:#f9e8f1;color:var(--plum);text-decoration:none}
+ .drawer a:hover,.drawer a[aria-current="page"]{background:#e2eff9;color:var(--brandd);text-decoration:none}
  .heroGrid{grid-template-columns:1fr;gap:44px;padding:52px 0 76px}
  .heroArt{max-width:520px}.heroArt .frame{aspect-ratio:4/3.6}
  .heroCard{left:14px;bottom:16px}
@@ -900,20 +971,20 @@ function layout(env, s, {title, desc, path='/', body, noindex=false}){
 <link rel="canonical" href="${base}${path}">${noindex?'<meta name="robots" content="noindex">':''}
 <meta property="og:title" content="${esc(title)} | Kindline Care Foundation"><meta property="og:description" content="${esc(desc||s.hero_sub)}">
 <meta property="og:image" content="${base}/og-image.jpg"><meta property="og:url" content="${base}${path}"><meta property="og:type" content="website">
-<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#7e2a5f"><meta name="app-version" content="${VERSION}"><link rel="icon" type="image/png" href="/logo-mark-128.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><style>${CSS}</style></head><body>
+<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#005a96"><meta name="app-version" content="${VERSION}"><link rel="icon" type="image/png" href="/logo-mark-128.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><style>${CSS}</style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site"><div class="rainbow"></div><div class="wrap nav">
 <a class="brand" href="/" aria-label="Kindline Care Foundation — home">${LOGO_IMG(50)}<span><span class="wm">Kindline <b>Care</b></span><small>FOUNDATION</small></span></a>
 <nav class="main" aria-label="Main">${navLinks}</nav>
-<a class="btn donate" href="/friends">Friends</a>
+${headSocialsHtml(s)}<a class="btn donate" href="/friends">Friends</a>
 <button class="menuBtn" type="button" aria-expanded="false" aria-controls="drawer" aria-label="Open menu">${icon('menu')}</button>
-<nav class="drawer" id="drawer" aria-label="Mobile">${navLinks}<a href="/friends">Friends ${icon('heart')}</a></nav>
+<nav class="drawer" id="drawer" aria-label="Mobile">${navLinks}<a href="/friends">Friends ${icon('heart')}</a>${socialsHtml(s,'socials drawerSocials')}</nav>
 </div></header>
 <main id="main">${body}</main>
 <footer class="site"><div class="wrap"><div class="fgrid">
 <div><div class="fbrand">${LOGO_IMG(56)}<span><span class="wm">Kindline Care</span><small>FOUNDATION</small></span></div>
 <p>${esc(s.footer_note)}</p>
-<div class="socials"><a href="${esc(s.facebook)}" rel="noopener">Facebook</a><a href="${esc(s.linkedin)}" rel="noopener">LinkedIn</a><a href="${esc(s.tiktok)}" rel="noopener">TikTok</a></div></div>
+${socialsHtml(s)}</div>
 <div><h4>Explore</h4><div class="flinks"><a href="/about">About Us</a><a href="/programmes">Programmes</a><a href="/impact">Impact</a><a href="/partners">Partners</a><a href="/news">News</a></div></div>
 <div><h4>Get Involved</h4><div class="flinks"><a href="/friends">Friends</a><a href="/volunteer">Volunteer</a><a href="/get-involved">Ways to Help</a><a href="/contact">Contact</a></div></div>
 <div><h4>Legal</h4><div class="flinks"><a href="/legal">Legal Centre</a><a href="/privacy">Privacy Notice</a><a href="/terms">Terms of Use</a><a href="/cookies">Cookie Notice</a><a href="/donations-policy">Donations &amp; Refunds</a><a href="/safeguarding">Safeguarding</a><a href="/complaints">Complaints</a><a href="/accessibility">Accessibility</a><a href="/data-rights">Your Data Rights</a><a href="/volunteer-code">Volunteer Code</a></div></div>
@@ -927,7 +998,7 @@ const pagehead = (kicker,title,sub) => `<div class="pagehead">${MARK_IMG}<div cl
 <div class="crumbs"><a href="/">Home</a> &nbsp;/&nbsp; ${esc(kicker)}</div>
 <div class="eyebrow">${esc(kicker)}</div><h1>${esc(title)}</h1>${sub?`<p class="sub2">${esc(sub)}</p>`:''}</div></div></div>`;
 const paras = t => String(t||'').split(/\n{2,}/).map(p=>`<p>${esc(p).replace(/\n/g,'<br>')}</p>`).join('');
-const ACCENTS = ['var(--mag)','var(--org)','var(--grn)','var(--blu)'];
+const ACCENTS = ['var(--brand)','var(--org)','var(--grn)','var(--brandd)'];
 
 /* Responsive derivatives for the bundled photos. Admin-uploaded /uploads/
    images have no derivatives, so they render as a plain <img> and scale via
@@ -952,7 +1023,7 @@ const progCard = (p,i=0) => `<article class="card rv"><div class="accentBar" sty
 const newsCard = (n,i=0) => `<article class="card rv"><div class="accentBar" style="background:${ACCENTS[(i+1)%4]}"></div>${n.image?`<div class="thumb">${pic(n.image,{alt:n.title,sizes:'(max-width:640px) calc(100vw - 36px), 384px',w:800,h:500})}<span class="tag">${esc(n.category)}</span></div>`:''}<div class="pad"><p class="small mut" style="margin:0 0 8px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">${fmtDate(n.created_at)}</p><h3><a href="/news/${esc(n.slug)}">${esc(n.title)}</a></h3><p class="mut" style="margin:0">${esc(n.excerpt)}</p><a class="more" href="/news/${esc(n.slug)}">Read more ${icon('arrow')}</a></div></article>`;
 const secHead = (kicker,title,lead,center=false) => `<div class="secHead rv${center?' center':''}"><div class="eyebrow">${esc(kicker)}</div><h2 class="sec">${title}</h2>${lead?`<p class="lead">${lead}</p>`:''}</div>`;
 const valuesHtml = () => `<div class="values">${VALUES.map(([n,d],i)=>`<div class="val rv"><div class="disc" style="background:${ACCENTS[i%4]}">${icon(['shield','heart','hand','users','spark'][i%5])}</div><h4>${n}</h4><p>${d}</p></div>`).join('')}</div>`;
-const vmHtml = s => `<div class="vm"><div class="vmCard vision rv">${MARK_IMG}<div class="eyebrow" style="color:#f5b8d9">Our Vision</div><p class="big" style="margin-top:16px">“${esc(s.vision)}”</p></div>
+const vmHtml = s => `<div class="vm"><div class="vmCard vision rv">${MARK_IMG}<div class="eyebrow" style="color:#a9d2f0">Our Vision</div><p class="big" style="margin-top:16px">“${esc(s.vision)}”</p></div>
 <div class="vmCard mission rv"><div class="eyebrow">Our Mission</div><h3 style="margin-top:14px">Empowerment, not just relief</h3><p class="mut">${esc(s.mission)}</p></div></div>`;
 
 async function homePage(env, s){
@@ -970,7 +1041,7 @@ async function homePage(env, s){
   <div><div class="eyebrow">Kindline Care Foundation · Zambia</div>
   <h1>${tagline}</h1><p class="sub2">${esc(s.hero_sub)}</p>
   <div class="row"><a class="btn" href="/friends">Become a Friend ${icon('heart')}</a><a class="btn alt" href="/programmes">Explore programmes</a></div>
-  <div class="heroMeta"><span class="chip"><span class="dot" style="background:var(--mag)"></span>Orphans &amp; vulnerable children</span>
+  <div class="heroMeta"><span class="chip"><span class="dot" style="background:var(--brand)"></span>Orphans &amp; vulnerable children</span>
   <span class="chip"><span class="dot" style="background:var(--org)"></span>Widows</span>
   <span class="chip"><span class="dot" style="background:var(--grn)"></span>${esc(s.service_area)}</span></div></div>
   <div class="heroArt"><div class="frame">${pic(hero,{alt:'Children and community members at a Kindline Care Foundation gathering',sizes:'(max-width:960px) min(520px, calc(100vw - 36px)), 540px',loading:'',fp:true,w:916,h:534})}</div>
@@ -978,7 +1049,7 @@ async function homePage(env, s){
   </div>
   <div class="pathways">
   <a class="path rv" href="/programmes/child-support-development"><span class="disc" style="background:var(--blu)">${icon('book')}</span><span><h3>Children learning</h3><p>Education support, literacy and wellbeing for orphans and vulnerable children.</p></span></a>
-  <a class="path rv" href="/programmes/wesap"><span class="disc" style="background:var(--mag)">${icon('heart')}</span><span><h3>Widows rebuilding</h3><p>WESAP skills training that turns practical ability into income and independence.</p></span></a>
+  <a class="path rv" href="/programmes/wesap"><span class="disc" style="background:var(--brand)">${icon('heart')}</span><span><h3>Widows rebuilding</h3><p>WESAP skills training that turns practical ability into income and independence.</p></span></a>
   <a class="path rv" href="/programmes/community-development"><span class="disc" style="background:var(--grn)">${icon('users')}</span><span><h3>Communities leading</h3><p>Water, health outreach and local projects owned by the community itself.</p></span></a>
   </div></div></div>
   <section><div class="wrap split"><div class="photoWrap rv">${pic(about,{alt:'A Kindline volunteer talking with children',cls:'photo',sizes:'(max-width:960px) calc(100vw - 36px), 560px',w:1080,h:918})}</div>
@@ -998,7 +1069,7 @@ async function homePage(env, s){
   <div class="grid gridNews">${news.results.map((n,i)=>newsCard(n,i)).join('')}</div>
   <div class="row"><a class="btn alt" href="/news">All news ${icon('arrow')}</a></div></div></section>`:''}
   <section><div class="wrap"><div class="cta rv">${MARK_IMG}
-  <div class="eyebrow" style="color:#f5b8d9">Join the care line</div>
+  <div class="eyebrow" style="color:#a9d2f0">Join the care line</div>
   <h2 style="margin-top:16px">My care. Your care.<br>Our care.</h2>
   <p>Volunteer, partner, or give — every act of care helps a child learn and a widow rebuild with dignity.</p>
   <div class="row"><a class="btn white" href="/get-involved">Get involved ${icon('arrow')}</a><a class="btn alt" href="/volunteer" style="color:#fff!important;box-shadow:inset 0 0 0 2px rgba(255,255,255,.75)">Volunteer</a></div></div>
@@ -1053,7 +1124,7 @@ async function simplePage(env,s,path){
     const body = pagehead('Get involved', vol?'Volunteer with Kindline':'Get Involved','Your support transforms lives. Here is how you can make a difference today.') + `
     <section><div class="wrap"><div class="grid">
     <article class="card rv"><div class="accentBar" style="background:var(--grn)"></div><div class="pad"><span class="disc" style="width:52px;height:52px;border-radius:16px;display:grid;place-items:center;color:#fff;background:var(--grn);margin-bottom:18px">${icon('users')}</span><h3>Individual Volunteering</h3><p class="mut" style="margin:0">Join our team of dedicated volunteers. Whether you have specific skills or just a heart to serve, we have a place for you.</p><a class="more" href="#apply">Apply below ${icon('arrow')}</a></div></article>
-    <article class="card rv"><div class="accentBar" style="background:var(--mag)"></div><div class="pad"><span class="disc" style="width:52px;height:52px;border-radius:16px;display:grid;place-items:center;color:#fff;background:var(--mag);margin-bottom:18px">${icon('heart')}</span><h3>Sponsor a Child or Widow</h3><p class="mut" style="margin:0">Make a personal impact — sponsorship covers education essentials and small business start-up costs.</p><a class="more" href="/contact">Contact us ${icon('arrow')}</a></div></article>
+    <article class="card rv"><div class="accentBar" style="background:var(--brand)"></div><div class="pad"><span class="disc" style="width:52px;height:52px;border-radius:16px;display:grid;place-items:center;color:#fff;background:var(--brand);margin-bottom:18px">${icon('heart')}</span><h3>Sponsor a Child or Widow</h3><p class="mut" style="margin:0">Make a personal impact — sponsorship covers education essentials and small business start-up costs.</p><a class="more" href="/contact">Contact us ${icon('arrow')}</a></div></article>
     <article class="card rv"><div class="accentBar" style="background:var(--blu)"></div><div class="pad"><span class="disc" style="width:52px;height:52px;border-radius:16px;display:grid;place-items:center;color:#fff;background:var(--blu);margin-bottom:18px">${icon('hand')}</span><h3>Corporate Partnerships</h3><p class="mut" style="margin:0">We partner with companies, churches, and other organisations to amplify our impact.</p><a class="more" href="/partners">Partner today ${icon('arrow')}</a></div></article>
     </div>
     <div class="split" id="apply" style="margin-top:72px;align-items:start"><div class="rv"><div class="eyebrow">Volunteer</div><h2 class="sec">Volunteer <em>application</em></h2>
@@ -1117,10 +1188,10 @@ async function simplePage(env,s,path){
     const body = pagehead('Contact','Contact Us','We would love to hear from you.') + `
     <section><div class="wrap split" style="align-items:start"><div class="rv">
     <div class="eyebrow">Talk to us</div><h2 class="sec">General <em>enquiries</em></h2>
-    <div class="contactLine"><span class="disc" style="background:var(--mag)">${icon('mail')}</span><span><b>Email</b><span><a href="mailto:${esc(s.contact_email)}">${esc(s.contact_email)}</a></span></span></div>
+    <div class="contactLine"><span class="disc" style="background:var(--brand)">${icon('mail')}</span><span><b>Email</b><span><a href="mailto:${esc(s.contact_email)}">${esc(s.contact_email)}</a></span></span></div>
     <div class="contactLine"><span class="disc" style="background:var(--org)">${icon('phone')}</span><span><b>Phone</b><span>${esc(s.contact_phone)}<br>${esc(s.contact_phone2)}</span></span></div>
     <div class="contactLine"><span class="disc" style="background:var(--grn)">${icon('pin')}</span><span><b>Visit</b><span>${esc(s.contact_address)}</span><br><span class="mut" style="font-size:15px;font-weight:500">Service area: ${esc(s.service_area)}</span></span></div>
-    <div class="socials"><a href="${esc(s.facebook)}" rel="noopener" style="border-color:var(--line);color:var(--ink)">Facebook</a><a href="${esc(s.linkedin)}" rel="noopener" style="border-color:var(--line);color:var(--ink)">LinkedIn</a><a href="${esc(s.tiktok)}" rel="noopener" style="border-color:var(--line);color:var(--ink)">TikTok</a></div></div>
+    ${socialsHtml(s,'socials lightSocials')}</div>
     <form method="post" action="/contact" class="formCard rv">${honeypot}<h3>Send a message</h3>
     <div class="field"><label>Your name</label><input name="name" required></div>
     <div class="field"><label>Email</label><input name="email" type="email" required></div>
@@ -1133,11 +1204,11 @@ async function simplePage(env,s,path){
   return null;
 }
 
-const ADMIN_NAV = [['/admin','Dashboard','grid'],['/admin/content','Site Content','file'],['/admin/legal','Legal Policies','shield'],['/admin/programmes','Programmes','book'],['/admin/news','News','spark'],['/admin/partners','Partners','users'],['/admin/impact','Impact','heart'],['/admin/images','Images','img'],['/admin/submissions','Submissions','inbox'],['/admin/donations','Donations','money'],['/admin/payments','Payment settings','money'],['/admin/subscribers','Subscribers','mail'],['/admin/users','Admins','lock'],['/admin/account','Account Settings','shield'],['/admin/export','Export','arrow']];
+const ADMIN_NAV = [['/admin','Dashboard','grid'],['/admin/content','Site Content','file'],['/admin/social','Social Links','share'],['/admin/legal','Legal Policies','shield'],['/admin/programmes','Programmes','book'],['/admin/news','News','spark'],['/admin/partners','Partners','users'],['/admin/impact','Impact','heart'],['/admin/images','Images','img'],['/admin/submissions','Submissions','inbox'],['/admin/donations','Donations','money'],['/admin/payments','Payment settings','money'],['/admin/subscribers','Subscribers','mail'],['/admin/users','Admins','lock'],['/admin/account','Account Settings','shield'],['/admin/export','Export','arrow']];
 function adminLayout(s, session, title, body, path='/admin'){
   const nav = ADMIN_NAV.map(([h,l,ic])=>`<a href="${h}"${path===h||(h!=='/admin'&&path.startsWith(h+'/'))?' aria-current="page"':''}>${icon(ic)}${l}</a>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><meta name="theme-color" content="#7e2a5f"><meta name="app-version" content="${VERSION}"><title>${esc(title)} · Kindline Admin</title><link rel="icon" type="image/png" href="/logo-mark-128.png"><link rel="manifest" href="/manifest.webmanifest"><style>${CSS}</style></head><body>
+<meta name="robots" content="noindex"><meta name="theme-color" content="#005a96"><meta name="app-version" content="${VERSION}"><title>${esc(title)} · Kindline Admin</title><link rel="icon" type="image/png" href="/logo-mark-128.png"><link rel="manifest" href="/manifest.webmanifest"><style>${CSS}</style></head><body>
 <a class="skip" href="#admin-main">Skip to content</a>
 <div class="adminShell"><aside class="adminSide">
 <div class="fbrand">${LOGO_IMG(56)}<span><span class="wm">Kindline Care</span><small>ADMIN CMS</small></span></div>
@@ -1168,11 +1239,21 @@ async function adminPage(env, s, session, path, url){
     return adminLayout(s,session,'Dashboard',body,path);
   }
   if(path==='/admin/content'){
-    const fields = Object.keys(SEED_SETTINGS);
+    const fields = Object.keys(SEED_SETTINGS).filter(k => !k.startsWith('social_') && !['facebook','linkedin','tiktok'].includes(k));
     const body = msg + `<form method="post" action="/admin/content">${csrfField(env,session)}
     ${fields.map(k=>`<div class="field"><label>${esc(k)}</label>${String(s[k]).length>90?`<textarea name="${k}" rows="4">${esc(s[k])}</textarea>`:`<input name="${k}" value="${esc(s[k])}">`}</div>`).join('')}
     <button class="btn" type="submit">Save content</button></form>`;
     return adminLayout(s,session,'Site Content & Settings',body,path);
+  }
+  if(path==='/admin/social'){
+    const err = url.searchParams.get('err') ? `<div class="err" style="margin-bottom:20px">${esc(url.searchParams.get('err'))}</div>` : '';
+    const body = msg + err + `<p class="lead">Social links shown in the header, footer, mobile menu and Contact page. Paste the full https:// address, tick Show, and save — changes go live immediately, no redeploy. Leave a link blank or untick Show to hide it.</p>
+    <form method="post" action="/admin/social/save">${csrfField(env,session)}
+    ${SOCIAL_PLATFORMS.map(([id,label,hosts,ph])=>`<div class="formCard" style="padding:20px 24px;margin-bottom:14px"><h3 style="margin:0 0 12px;display:flex;align-items:center;gap:10px;color:var(--brandd)">${socialIcon(id)} ${label}</h3>
+    <div class="field"><label>${label} URL</label><input name="social_${id}_url" type="url" inputmode="url" placeholder="${ph}" value="${esc(socialUrl(s,id))}"></div>
+    <label style="font-weight:650"><input type="checkbox" name="social_${id}_enabled" value="1" style="width:auto" ${s['social_'+id+'_enabled']!=='0'?'checked':''}> Show ${label} on the website</label></div>`).join('')}
+    <button class="btn" type="submit">Save social links</button></form>`;
+    return adminLayout(s,session,'Social Links',body,path);
   }
   if(path==='/admin/programmes' || path.startsWith('/admin/programmes/')){
     const id = path.split('/')[3];
@@ -1997,8 +2078,26 @@ export default {
               return html('Not found',404);
             }
             if(path==='/admin/content'){
-              const stmts=Object.keys(SEED_SETTINGS).map(k=>env.DB.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k,g(k)));
+              const keys=Object.keys(SEED_SETTINGS).filter(k=>!k.startsWith('social_') && !['facebook','linkedin','tiktok'].includes(k));
+              const stmts=keys.map(k=>env.DB.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k,g(k)));
               await env.DB.batch(stmts); settingsCache = null; return done('/admin/content','Content saved.');
+            }
+            if(path==='/admin/social/save'){
+              const retry = rateLimit(req,'social-admin',20,15*60000);
+              if(retry) return tooMany(retry);
+              const stmts = [], shown = [];
+              for (const [id,label,hosts] of SOCIAL_PLATFORMS){
+                const urlv = g('social_'+id+'_url').trim();
+                const problem = socialUrlProblem(id,label,hosts,urlv);
+                if (problem) return redirect('/admin/social?err='+encodeURIComponent(problem+' Nothing was saved.'));
+                const enabled = form.get('social_'+id+'_enabled') ? '1' : '0';
+                if (enabled==='1' && urlv) shown.push(label);
+                stmts.push(env.DB.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('social_'+id+'_url',urlv));
+                stmts.push(env.DB.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind('social_'+id+'_enabled',enabled));
+              }
+              await env.DB.batch(stmts); settingsCache = null;
+              await logAudit(env, session.email, 'social.update', 'shown: '+(shown.join(', ')||'none'));
+              return done('/admin/social','Social links saved — live on the site now ('+(shown.join(', ')||'none shown')+').');
             }
             if(path==='/admin/programmes/save'){
               const id=g('id'), slug=slugify(g('title'));
@@ -2266,15 +2365,15 @@ export default {
 };
 function loginPage(s,email,error='',notice=''){
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><meta name="theme-color" content="#7e2a5f"><meta name="app-version" content="${VERSION}"><title>Admin Login | Kindline Care Foundation</title>
+<meta name="robots" content="noindex"><meta name="theme-color" content="#005a96"><meta name="app-version" content="${VERSION}"><title>Admin Login | Kindline Care Foundation</title>
 <link rel="icon" type="image/png" href="/logo-mark-128.png"><link rel="manifest" href="/manifest.webmanifest"><style>${CSS}</style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <div class="loginWrap"><div class="loginBrand"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true" width="512" height="512" decoding="async">
 <div class="fbrand">${LOGO_IMG(56)}<span><span class="wm">Kindline Care</span><small>FOUNDATION</small></span></div>
-<div class="eyebrow" style="color:#f5b8d9">Administration</div>
+<div class="eyebrow" style="color:#a9d2f0">Administration</div>
 <h1>Restoring dignity.<br>Creating opportunity.</h1>
 <p>Sign in to manage programmes, news, partners, photos, submissions and donations — every feature unlocked, no plan gates.</p>
-<p class="small" style="color:#d9bcd2">${esc(s.contact_address)} · Serving ${esc(s.service_area)}</p></div>
+<p class="small" style="color:#b3d2ea">${esc(s.contact_address)} · Serving ${esc(s.service_area)}</p></div>
 <main class="loginFormSide" id="main"><div class="loginCard">
 <div class="eyebrow">Admin sign in</div><h2 class="sec" style="margin-bottom:24px">Welcome <em>back</em></h2>
 ${error?`<div class="notice" role="alert" style="margin-bottom:18px">${esc(error)}</div>`:''}

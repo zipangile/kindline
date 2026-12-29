@@ -2,7 +2,7 @@
 
 **The live app is the Cloudflare Worker** in `worker/index.js` (+ `worker/legal-policies.js`),
 with D1 (database), R2 (uploaded images + private nightly backups) and static assets in
-`public/`. Version 1.6.0 (29 Dec 2026): the Donate page is now **Friends**
+`public/`. Version 1.7.0 (29 Dec 2026): official **blue** brand (#0072bc / deep #005a96, purple retired) and **Admin → Social Links** — Facebook, Instagram, X, LinkedIn, TikTok, YouTube and WhatsApp URLs with show/hide, SVG icons in header/footer/mobile menu/Contact, live immediately with no redeploy. Version 1.6.0: the Donate page is now **Friends**
 (`/friends`; `/donate` redirects there), and **Admin → Payment settings** covers three
 gateways — **Lenco** mobile money, **Flutterwave** hosted checkout and **DPO Pay** hosted
 checkout — each with its own enable switch, Demo/Live mode, encrypted keys (last-4 only),
@@ -35,4 +35,4 @@ Webhooks: `/webhooks/lenco`, `/webhooks/flutterwave` (secret hash = `verif-hash`
 DPO returns donors to `/friends/return?gateway=dpo` and is re-verified server-side.
 
 Admin: https://kindlinecare.org/admin — content, legal policies, programmes, news,
-partners, impact, images, submissions, donations, payment settings, subscribers, admins.
+social links, partners, impact, images, submissions, donations, payment settings, subscribers, admins.
