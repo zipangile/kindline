@@ -12,6 +12,10 @@ const home = await get('/');
 ok('home tagline', home.t.includes('Restoring') && home.t.includes('Dignity') && home.t.includes('Opportunity'));
 ok('home programmes', home.t.includes('WESAP') && home.t.includes('Community Development'));
 ok('home no placeholder', !/PLACEHOLDER|example\.org|partnerships@kindlinecare/.test(home.t));
+ok('home responsive media', home.t.includes('srcset=') && home.t.includes('image/webp') && home.t.includes('sizes=') && !home.t.includes('width="512" height="512"'));
+for (const p of ['/images/child-development-480.webp','/images/volunteers-480.jpg','/images/wesap-768.webp','/logo-mark-128.png','/logo-mark-256.png']){
+  const {r} = await get(p); ok('GET '+p, r.status===200, 'status '+r.status);
+}
 ok('home no plan gate', !/GROWTH|PRO plan|premium feature/i.test(home.t));
 const donate = await get('/donate');
 ok('donate presets', ['K10','K20','K30','K50','K100','K500'].every(x=>donate.t.includes(x)));
@@ -20,31 +24,31 @@ ok('donate FNB block', donate.t.includes('63198221946'));
 const contact = await get('/contact');
 ok('contact service area', contact.t.includes('Chibombo District, Central Province') && contact.t.includes('Mtendere'));
 const health = await get('/api/health');
-ok('health v1.4.2', health.t.includes('"version":"1.4.2"') && health.t.includes('"db":"ok"'), health.t);
+ok('health v1.4.3', health.t.includes('"version":"1.4.3"') && health.t.includes('"db":"ok"'), health.t);
 ok('health no-store', (health.r.headers.get('cache-control')||'').includes('no-store'));
 const csp = home.r.headers.get('content-security-policy')||'';
 ok('security headers', csp.includes("script-src 'self';") && csp.includes("frame-ancestors 'none'") && csp.includes("base-uri 'self'") && csp.includes("form-action 'self'") && csp.includes("object-src 'none'") && csp.includes('img-src') && csp.includes('https:'), csp);
 ok('hsts + frame deny + permissions', (home.r.headers.get('strict-transport-security')||'').includes('max-age=') && home.r.headers.get('x-frame-options')==='DENY' && (home.r.headers.get('permissions-policy')||'').includes('camera=()'));
 ok('html no-store', (home.r.headers.get('cache-control')||'').includes('no-store'));
-ok('external app.js, no inline script', home.t.includes('/app.js?v=1.4.2') && !home.t.includes('<script>') && home.t.includes('manifest.webmanifest') && home.t.includes('name="app-version" content="1.4.2"'));
+ok('external app.js, no inline script', home.t.includes('/app.js?v=1.4.3') && !home.t.includes('<script>') && home.t.includes('manifest.webmanifest') && home.t.includes('name="app-version" content="1.4.3"'));
 ok('honeypot present', home.t.includes('name="website"') && donate.t.includes('name="website"') && contact.t.includes('name="website"'));
 const manifest = await get('/manifest.webmanifest');
 ok('manifest valid', (manifest.r.headers.get('content-type')||'').includes('manifest') && manifest.t.includes('Kindline') && manifest.t.includes('512x512'));
 const sw = await get('/sw.js');
-ok('service worker', sw.t.includes('kindline-v1.4.2') && (sw.r.headers.get('cache-control')||'').includes('no-cache'));
-const appjs = await get('/app.js?v=1.4.2');
+ok('service worker', sw.t.includes('kindline-v1.4.3') && (sw.r.headers.get('cache-control')||'').includes('no-cache'));
+const appjs = await get('/app.js?v=1.4.3');
 ok('versioned asset immutable', (appjs.r.headers.get('cache-control')||'').includes('immutable'));
 const logo = await get('/logo-mark.png');
 ok('static asset cache', (logo.r.headers.get('cache-control')||'').includes('max-age=86400') && (logo.r.headers.get('cache-control')||'').includes('stale-while-revalidate=604800'));
 const status = await get('/status');
-ok('status page', status.r.status===200 && status.t.includes('1.4.2') && status.t.includes('Database'));
+ok('status page', status.r.status===200 && status.t.includes('1.4.3') && status.t.includes('Database'));
 const news = await get('/news');
 ok('readable news date', /\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}/.test(news.t));
 
 for (const p of ['/about/','/programmes/','/programmes/wesap/','/impact/','/partners/','/news/','/news/welcome/','/get-involved/','/volunteer/','/donate/','/contact/','/legal/','/privacy/','/terms/','/cookies/','/admin/login/']){
   const {r} = await get(p); ok('GET slash '+p, r.status===200, 'status '+r.status);
 }
-ok('home ux shell', home.t.includes('logo-mark.png') && home.t.includes('Skip to content') && home.t.includes('menuBtn') && home.t.includes('pathways'));
+ok('home ux shell', home.t.includes('logo-mark-128.png') && home.t.includes('Skip to content') && home.t.includes('menuBtn') && home.t.includes('pathways'));
 ok('home no duplicate lockup', !home.t.includes('FOUNDATION · ZAMBIA'));
 const about = await get('/about');
 ok('about aria-current', about.t.includes('aria-current="page"'));

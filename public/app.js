@@ -1,4 +1,4 @@
-// Kindline Care Foundation — client app v1.4.2 (external so CSP script-src 'self')
+// Kindline Care Foundation — client app v1.4.3 (external so CSP script-src 'self')
 (function () {
   'use strict';
   document.documentElement.classList.add('js');
@@ -45,9 +45,9 @@
   if ('IntersectionObserver' in window && rv.length && !reduced) {
     var io = new IntersectionObserver(function (es) {
       es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
-    }, { threshold: .08, rootMargin: '0px 0px -4% 0px' });
+    }, { threshold: .04, rootMargin: '0px 0px 10% 0px' });
     rv.forEach(function (el) { io.observe(el); });
-    setTimeout(function () { rv.forEach(function (el) { el.classList.add('in'); }); }, 3500);
+    setTimeout(function () { rv.forEach(function (el) { el.classList.add('in'); }); }, 2000);
   } else {
     rv.forEach(function (el) { el.classList.add('in'); });
   }

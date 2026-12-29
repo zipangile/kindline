@@ -1,9 +1,9 @@
 // Kindline Care Foundation — Cloudflare Worker (D1 + R2 + Static Assets)
-// v1.4.2 must-change temporary password on first sign-in 29 Dec 2026; v1.4.0 Legal Policies CMS + legal centre 29 Dec 2026; v1.3.0 admin account self-service; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
+// v1.4.3 viewport/media scaling sweep; v1.4.2 must-change temporary password on first sign-in 29 Dec 2026; v1.4.0 Legal Policies CMS + legal centre 29 Dec 2026; v1.3.0 admin account self-service; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
 import { scryptSync, randomBytes, createHmac, createHash, timingSafeEqual } from 'node:crypto';
 import { SEED_LEGAL_POLICIES, LEGAL_EFFECTIVE_DATE, slugProblem, renderPolicyBody } from './legal-policies.js';
 
-const VERSION = '1.4.2';
+const VERSION = '1.4.3';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const slugify = s => String(s||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80) || 'item';
 const now = () => new Date().toISOString();
@@ -339,7 +339,7 @@ input:focus,textarea:focus,select:focus{outline:none;border-color:var(--mag);box
 .ok{background:#e9f7ee;border:1px solid #b6e4c8;border-left:5px solid var(--grn);border-radius:16px;padding:18px 20px}
 .bankCard{background:linear-gradient(140deg,#1c2733,#26364a);color:#e8eff6;border-radius:22px;padding:28px;font-size:15.5px;box-shadow:var(--shadow)}
 .bankCard .k{color:#9fb4c8;font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;font-weight:800}
-.bankCard .v{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:17px;margin:2px 0 14px;word-break:break-all}
+.bankCard .v{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:17px;margin:2px 0 14px;overflow-wrap:anywhere}
 footer.site{background:#141d28;color:#b9c7d6;padding:72px 0 0;margin-top:0;position:relative}
 footer.site::before{content:"";position:absolute;inset:0 0 auto;height:5px;background:linear-gradient(90deg,var(--mag) 0 25%,var(--org) 25% 50%,var(--grn) 50% 75%,var(--blu) 75%)}
 footer.site a{color:#eef4fa}
@@ -373,7 +373,7 @@ footer.site .flinks a:hover{color:#fff}
 .emptyState img{width:92px;opacity:.9;margin-bottom:18px}
 .emptyState h2{margin-top:0}
 .detailHero{border-radius:28px;overflow:hidden;box-shadow:var(--shadow);margin-bottom:40px}
-.detailHero img{width:100%;aspect-ratio:16/7.5;object-fit:cover;display:block}
+.detailHero img{width:100%;aspect-ratio:16/9;object-fit:cover;object-position:50% 38%;display:block}
 table{width:100%;border-collapse:collapse;background:#fff}
 th,td{padding:12px 14px;border-bottom:1px solid var(--line);text-align:left;font-size:14.5px;vertical-align:top}
 th{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);background:#fdf8ef}
@@ -495,6 +495,65 @@ input,textarea,select{min-height:48px}
  .formCard{padding:26px 22px}.presets{grid-template-columns:repeat(3,1fr)}
  .hero h1{font-size:42px}.detailHero img{aspect-ratio:16/10}
 }
+
+/* --- media scaling + small-viewport fixes (v1.4.3) --- */
+img{max-width:100%;height:auto}
+picture{display:block}
+.heroArt .frame picture,.card .thumb picture{width:100%;height:100%}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
+.gridNews{grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),384px))}
+.values{grid-template-columns:repeat(auto-fit,minmax(min(196px,100%),1fr))}
+.stats{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
+.stat{min-width:0;overflow-wrap:anywhere}
+.statGrid{grid-template-columns:repeat(auto-fit,minmax(min(168px,100%),1fr))}
+.menuBtn{flex:none}
+.adminSide .who button{white-space:nowrap;flex:none}
+.adminSide .who{overflow-wrap:anywhere}
+.previewBanner a{display:inline-block;padding:10px 4px}
+.contactLine a{display:inline-block;padding:10px 0}
+.brand{min-width:0}
+.brand .wm,.brand small,.fbrand .wm,.fbrand small{white-space:nowrap}
+.card h3 a{display:inline-block;padding:9px 0}
+.card .more{min-height:44px}
+.crumbs a{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
+.fbottom a{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
+.partners img{max-width:100%}
+.path{min-height:44px}
+@media(max-width:960px){
+ .photoWrap{max-width:560px;margin-inline:auto;width:100%}
+ .statGrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .adminMain h1{font-size:34px}
+}
+@media(max-width:560px){
+ .heroArt .frame{aspect-ratio:4/3.2;border-radius:160px 160px 24px 24px}
+ .heroArt .frame img{object-position:58% 38%}
+ .heroArt::before{inset:16px -12px -12px 12px;border-radius:160px 160px 24px 24px}
+ .heroCard{left:14px;right:14px;max-width:none;padding:14px 16px}
+ .heroCard b{font-size:18px}
+ .heroArt .frame{aspect-ratio:4/3.6}
+ .photoWrap img.photo{aspect-ratio:4/3.1}
+ .photoWrap::after{inset:auto -8px -8px auto}
+ .cta{padding:34px 24px}
+ .vmCard{padding:28px 24px}
+ .emptyState{padding:40px 22px}
+ .newsCard{padding:30px 22px}
+ .loginBrand{padding:36px 24px}
+ .adminMain{padding:26px 16px 52px}
+ .statGrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+ .statGrid .stat{padding:16px}
+ .statGrid .stat b{font-size:30px}
+ table th,table td{padding:10px 11px}
+}
+@media(max-width:430px){
+ .wrap{padding:0 16px}
+ .brand img{height:40px;width:40px}
+ .brand .wm{font-size:18px}
+ .brand small{font-size:9px;letter-spacing:.26em}
+ .btn.donate{display:none}
+ .nav{gap:10px;padding:10px 0}
+ .hero h1{font-size:38px}
+ .presets{grid-template-columns:repeat(3,1fr)}
+}
 `;
 
 const NAV = [['/','Home'],['/about','About'],['/programmes','Programmes'],['/impact','Impact'],['/partners','Partners'],['/news','News'],['/get-involved','Get Involved'],['/contact','Contact']];
@@ -508,10 +567,10 @@ function layout(env, s, {title, desc, path='/', body, noindex=false}){
 <link rel="canonical" href="${base}${path}">${noindex?'<meta name="robots" content="noindex">':''}
 <meta property="og:title" content="${esc(title)} | Kindline Care Foundation"><meta property="og:description" content="${esc(desc||s.hero_sub)}">
 <meta property="og:image" content="${base}/og-image.jpg"><meta property="og:url" content="${base}${path}"><meta property="og:type" content="website">
-<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#7e2a5f"><meta name="app-version" content="${VERSION}"><link rel="icon" href="/logo-mark.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><style>${CSS}</style></head><body>
+<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#7e2a5f"><meta name="app-version" content="${VERSION}"><link rel="icon" type="image/png" href="/logo-mark-128.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><style>${CSS}</style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site"><div class="rainbow"></div><div class="wrap nav">
-<a class="brand" href="/" aria-label="Kindline Care Foundation — home"><img src="/logo-mark.png" alt="" width="50" height="50"><span><span class="wm">Kindline <b>Care</b></span><small>FOUNDATION</small></span></a>
+<a class="brand" href="/" aria-label="Kindline Care Foundation — home">${LOGO_IMG(50)}<span><span class="wm">Kindline <b>Care</b></span><small>FOUNDATION</small></span></a>
 <nav class="main" aria-label="Main">${navLinks}</nav>
 <a class="btn donate" href="/donate">Donate</a>
 <button class="menuBtn" type="button" aria-expanded="false" aria-controls="drawer" aria-label="Open menu">${icon('menu')}</button>
@@ -519,7 +578,7 @@ function layout(env, s, {title, desc, path='/', body, noindex=false}){
 </div></header>
 <main id="main">${body}</main>
 <footer class="site"><div class="wrap"><div class="fgrid">
-<div><div class="fbrand"><img src="/logo-mark.png" alt="" width="56" height="56"><span><span class="wm">Kindline Care</span><small>FOUNDATION</small></span></div>
+<div><div class="fbrand">${LOGO_IMG(56)}<span><span class="wm">Kindline Care</span><small>FOUNDATION</small></span></div>
 <p>${esc(s.footer_note)}</p>
 <div class="socials"><a href="${esc(s.facebook)}" rel="noopener">Facebook</a><a href="${esc(s.linkedin)}" rel="noopener">LinkedIn</a><a href="${esc(s.tiktok)}" rel="noopener">TikTok</a></div></div>
 <div><h4>Explore</h4><div class="flinks"><a href="/about">About Us</a><a href="/programmes">Programmes</a><a href="/impact">Impact</a><a href="/partners">Partners</a><a href="/news">News</a></div></div>
@@ -531,16 +590,36 @@ function layout(env, s, {title, desc, path='/', body, noindex=false}){
 <span><a href="/legal">Legal Centre</a> &nbsp;·&nbsp; <a href="/privacy">Privacy</a> &nbsp;·&nbsp; <a href="/terms">Terms</a> &nbsp;·&nbsp; <a href="/cookies">Cookies</a> &nbsp;·&nbsp; <a href="/status">Status</a> &nbsp;·&nbsp; <a href="/admin/login">Admin</a></span></div></div></footer>
 ${SCRIPT}</body></html>`;
 }
-const pagehead = (kicker,title,sub) => `<div class="pagehead"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true" width="512" height="512"><div class="wrap"><div class="inner">
+const pagehead = (kicker,title,sub) => `<div class="pagehead">${MARK_IMG}<div class="wrap"><div class="inner">
 <div class="crumbs"><a href="/">Home</a> &nbsp;/&nbsp; ${esc(kicker)}</div>
 <div class="eyebrow">${esc(kicker)}</div><h1>${esc(title)}</h1>${sub?`<p class="sub2">${esc(sub)}</p>`:''}</div></div></div>`;
 const paras = t => String(t||'').split(/\n{2,}/).map(p=>`<p>${esc(p).replace(/\n/g,'<br>')}</p>`).join('');
 const ACCENTS = ['var(--mag)','var(--org)','var(--grn)','var(--blu)'];
-const progCard = (p,i=0) => `<article class="card rv"><div class="accentBar" style="background:${ACCENTS[i%4]}"></div>${p.image?`<div class="thumb"><img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy" decoding="async" width="800" height="500"><span class="tag">${esc(p.subtitle)}</span></div>`:''}<div class="pad"><h3><a href="/programmes/${esc(p.slug)}">${esc(p.title)}</a></h3><p class="mut" style="margin:0">${esc(p.summary)}</p><a class="more" href="/programmes/${esc(p.slug)}">Learn more ${icon('arrow')}</a></div></article>`;
-const newsCard = (n,i=0) => `<article class="card rv"><div class="accentBar" style="background:${ACCENTS[(i+1)%4]}"></div>${n.image?`<div class="thumb"><img src="${esc(n.image)}" alt="${esc(n.title)}" loading="lazy" decoding="async" width="800" height="500"><span class="tag">${esc(n.category)}</span></div>`:''}<div class="pad"><p class="small mut" style="margin:0 0 8px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">${fmtDate(n.created_at)}</p><h3><a href="/news/${esc(n.slug)}">${esc(n.title)}</a></h3><p class="mut" style="margin:0">${esc(n.excerpt)}</p><a class="more" href="/news/${esc(n.slug)}">Read more ${icon('arrow')}</a></div></article>`;
+
+/* Responsive derivatives for the bundled photos. Admin-uploaded /uploads/
+   images have no derivatives, so they render as a plain <img> and scale via
+   the object-fit/aspect-ratio CSS. */
+const DERIV = {
+  '/images/child-development.jpg': [480, 768, 916],
+  '/images/volunteers.jpg': [480, 777],
+  '/images/wesap.jpg': [480, 768, 1080],
+};
+function pic(src, {alt='', cls='', sizes='100vw', loading='lazy', w=800, h=500, fp=false} = {}){
+  const widths = DERIV[src];
+  const attrs = `${cls?` class="${cls}"`:''} alt="${esc(alt)}" ${loading?`loading="${loading}" `:''}decoding="async" width="${w}" height="${h}"${fp?' fetchpriority="high"':''}`;
+  if(!widths) return `<img src="${esc(src)}"${attrs}>`;
+  const base = src.replace(/\.jpg$/, '');
+  const jpg = widths.map(x => `${x === widths[widths.length-1] ? src : `${base}-${x}.jpg`} ${x}w`).join(', ');
+  const webp = widths.map(x => `${x === widths[widths.length-1] ? `${base}.webp` : `${base}-${x}.webp`} ${x}w`).join(', ');
+  return `<picture><source type="image/webp" srcset="${webp}" sizes="${sizes}"><img src="${esc(src)}" srcset="${jpg}" sizes="${sizes}"${attrs}></picture>`;
+}
+const LOGO_IMG = (px) => `<img src="/logo-mark-128.png" srcset="/logo-mark-128.png 128w, /logo-mark-256.png 256w" sizes="${px}px" alt="" width="${px}" height="${px}">`;
+const MARK_IMG = `<img class="mark" src="/logo-mark-256.png" alt="" aria-hidden="true" width="256" height="256" loading="lazy" decoding="async">`;
+const progCard = (p,i=0) => `<article class="card rv"><div class="accentBar" style="background:${ACCENTS[i%4]}"></div>${p.image?`<div class="thumb">${pic(p.image,{alt:p.title,sizes:'(max-width:640px) calc(100vw - 36px), (max-width:1100px) 50vw, 384px',w:800,h:500})}<span class="tag">${esc(p.subtitle)}</span></div>`:''}<div class="pad"><h3><a href="/programmes/${esc(p.slug)}">${esc(p.title)}</a></h3><p class="mut" style="margin:0">${esc(p.summary)}</p><a class="more" href="/programmes/${esc(p.slug)}">Learn more ${icon('arrow')}</a></div></article>`;
+const newsCard = (n,i=0) => `<article class="card rv"><div class="accentBar" style="background:${ACCENTS[(i+1)%4]}"></div>${n.image?`<div class="thumb">${pic(n.image,{alt:n.title,sizes:'(max-width:640px) calc(100vw - 36px), 384px',w:800,h:500})}<span class="tag">${esc(n.category)}</span></div>`:''}<div class="pad"><p class="small mut" style="margin:0 0 8px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">${fmtDate(n.created_at)}</p><h3><a href="/news/${esc(n.slug)}">${esc(n.title)}</a></h3><p class="mut" style="margin:0">${esc(n.excerpt)}</p><a class="more" href="/news/${esc(n.slug)}">Read more ${icon('arrow')}</a></div></article>`;
 const secHead = (kicker,title,lead,center=false) => `<div class="secHead rv${center?' center':''}"><div class="eyebrow">${esc(kicker)}</div><h2 class="sec">${title}</h2>${lead?`<p class="lead">${lead}</p>`:''}</div>`;
 const valuesHtml = () => `<div class="values">${VALUES.map(([n,d],i)=>`<div class="val rv"><div class="disc" style="background:${ACCENTS[i%4]}">${icon(['shield','heart','hand','users','spark'][i%5])}</div><h4>${n}</h4><p>${d}</p></div>`).join('')}</div>`;
-const vmHtml = s => `<div class="vm"><div class="vmCard vision rv"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true" width="512" height="512"><div class="eyebrow" style="color:#f5b8d9">Our Vision</div><p class="big" style="margin-top:16px">“${esc(s.vision)}”</p></div>
+const vmHtml = s => `<div class="vm"><div class="vmCard vision rv">${MARK_IMG}<div class="eyebrow" style="color:#f5b8d9">Our Vision</div><p class="big" style="margin-top:16px">“${esc(s.vision)}”</p></div>
 <div class="vmCard mission rv"><div class="eyebrow">Our Mission</div><h3 style="margin-top:14px">Empowerment, not just relief</h3><p class="mut">${esc(s.mission)}</p></div></div>`;
 
 async function homePage(env, s){
@@ -561,7 +640,7 @@ async function homePage(env, s){
   <div class="heroMeta"><span class="chip"><span class="dot" style="background:var(--mag)"></span>Orphans &amp; vulnerable children</span>
   <span class="chip"><span class="dot" style="background:var(--org)"></span>Widows</span>
   <span class="chip"><span class="dot" style="background:var(--grn)"></span>${esc(s.service_area)}</span></div></div>
-  <div class="heroArt"><div class="frame"><img src="${esc(hero)}" alt="Children and community members at a Kindline Care Foundation gathering" fetchpriority="high" decoding="async" width="916" height="534"></div>
+  <div class="heroArt"><div class="frame">${pic(hero,{alt:'Children and community members at a Kindline Care Foundation gathering',sizes:'(max-width:960px) min(520px, calc(100vw - 36px)), 540px',loading:'',fp:true,w:916,h:534})}</div>
   <div class="heroCard"><b>My care. Your care. Our care.</b><span>Community-led support from ${esc(s.contact_address)} to ${esc(s.service_area)}.</span></div></div>
   </div>
   <div class="pathways">
@@ -569,7 +648,7 @@ async function homePage(env, s){
   <a class="path rv" href="/programmes/wesap"><span class="disc" style="background:var(--mag)">${icon('heart')}</span><span><h3>Widows rebuilding</h3><p>WESAP skills training that turns practical ability into income and independence.</p></span></a>
   <a class="path rv" href="/programmes/community-development"><span class="disc" style="background:var(--grn)">${icon('users')}</span><span><h3>Communities leading</h3><p>Water, health outreach and local projects owned by the community itself.</p></span></a>
   </div></div></div>
-  <section><div class="wrap split"><div class="photoWrap rv"><img class="photo" src="${esc(about)}" alt="A Kindline volunteer talking with children" loading="lazy" decoding="async" width="1080" height="918"></div>
+  <section><div class="wrap split"><div class="photoWrap rv">${pic(about,{alt:'A Kindline volunteer talking with children',cls:'photo',sizes:'(max-width:960px) calc(100vw - 36px), 560px',w:1080,h:918})}</div>
   <div class="rv"><div class="eyebrow">Who we are</div><h2 class="sec">Care that restores <em>dignity</em></h2>
   <p class="lead">Kindline Care Foundation works for positive change in the lives of orphans, vulnerable children, and widows — from Mtendere, Lusaka to ${esc(s.service_area)}.</p>
   <p class="mut" style="font-size:17.5px">Community-based interventions that restore dignity, create opportunity, and promote sustainable development — going beyond immediate relief to build long-term resilience and self-reliance.</p>
@@ -585,7 +664,7 @@ async function homePage(env, s){
   ${(news.results||[]).length?`<section class="white"><div class="wrap">${secHead('News & updates','Latest from <em>Kindline</em>','Activities, events and announcements from the Foundation.')}
   <div class="grid gridNews">${news.results.map((n,i)=>newsCard(n,i)).join('')}</div>
   <div class="row"><a class="btn alt" href="/news">All news ${icon('arrow')}</a></div></div></section>`:''}
-  <section><div class="wrap"><div class="cta rv"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true" width="512" height="512">
+  <section><div class="wrap"><div class="cta rv">${MARK_IMG}
   <div class="eyebrow" style="color:#f5b8d9">Join the care line</div>
   <h2 style="margin-top:16px">My care. Your care.<br>Our care.</h2>
   <p>Volunteer, partner, or give — every act of care helps a child learn and a widow rebuild with dignity.</p>
@@ -604,7 +683,7 @@ async function simplePage(env,s,path){
     <section><div class="wrap split" style="align-items:start"><div class="rv"><div class="eyebrow">Our story</div><h2 class="sec">Who we <em>are</em></h2><div class="prose">${paras(s.about_body)}</div>
     <div class="heroMeta"><span class="chip"><span class="dot" style="background:var(--blu)"></span>Based in ${esc(s.contact_address)}</span>
     <span class="chip"><span class="dot" style="background:var(--grn)"></span>Serving ${esc(s.service_area)}</span></div></div>
-    <div class="photoWrap rv"><img class="photo" src="${esc(about)}" alt="Kindline Care Foundation community" loading="lazy" decoding="async" width="1080" height="918"></div></div></section>
+    <div class="photoWrap rv">${pic(about,{alt:'Kindline Care Foundation community',cls:'photo',sizes:'(max-width:960px) calc(100vw - 36px), 560px',w:1080,h:918})}</div></div></section>
     <section class="white"><div class="wrap">${secHead('Why we exist','Vision, mission &amp; <em>values</em>','')}
     ${vmHtml(s)}${valuesHtml()}</div></section>`;
     return layout(env,s,{title:'About',path,body});
@@ -618,8 +697,8 @@ async function simplePage(env,s,path){
       env.DB.prepare('SELECT * FROM impact_stats ORDER BY sort').all(),
       env.DB.prepare('SELECT * FROM stories WHERE published=1 ORDER BY created_at DESC').all()]);
     const body = pagehead('Impact','Our Impact','Education, skills and community-led change for orphans, vulnerable children and widows.') + `<section><div class="wrap">
-    ${(stats.results||[]).length?`<div class="stats">${stats.results.map((st,i)=>`<div class="stat rv" style="border-top-color:${ACCENTS[i%4]}"><b>${statValue(st)}</b><span>${esc(st.label)}</span>${st.description?`<div class="small">${esc(st.description)}</div>`:''}</div>`).join('')}</div>`:`<div class="split"><div class="rv"><div class="eyebrow">Dignity first</div><h2 class="sec">Change starts with <em>care</em></h2><p class="lead">From WESAP skills training for widows to education support for vulnerable children, our work in ${esc(s.service_area)} is community-led and dignity-first.</p><div class="row"><a class="btn" href="/programmes">Explore our programmes ${icon('arrow')}</a><a class="btn alt" href="/donate">Support the work</a></div></div><div class="photoWrap rv"><img class="photo" src="${esc(await imageFor(env,'wesap'))}" alt="WESAP participants together outdoors" loading="lazy" decoding="async" width="1080" height="918"></div></div>`}
-    ${(stories.results||[]).length?`<div style="margin-top:64px">${secHead('Stories','Lives <em>changed</em>','')}</div><div class="grid">${stories.results.map((st,i)=>`<article class="card rv"><div class="accentBar" style="background:${ACCENTS[i%4]}"></div>${st.image?`<div class="thumb"><img src="${esc(st.image)}" alt="" loading="lazy" width="800" height="500"></div>`:''}<div class="pad"><h3>${esc(st.title)}</h3><p class="mut" style="margin:0">${esc(st.body)}</p>${st.author?`<p class="small" style="margin-top:16px"><strong>${esc(st.author)}</strong>${st.author_role?' · '+esc(st.author_role):''}</p>`:''}</div></article>`).join('')}</div>`:''}
+    ${(stats.results||[]).length?`<div class="stats">${stats.results.map((st,i)=>`<div class="stat rv" style="border-top-color:${ACCENTS[i%4]}"><b>${statValue(st)}</b><span>${esc(st.label)}</span>${st.description?`<div class="small">${esc(st.description)}</div>`:''}</div>`).join('')}</div>`:`<div class="split"><div class="rv"><div class="eyebrow">Dignity first</div><h2 class="sec">Change starts with <em>care</em></h2><p class="lead">From WESAP skills training for widows to education support for vulnerable children, our work in ${esc(s.service_area)} is community-led and dignity-first.</p><div class="row"><a class="btn" href="/programmes">Explore our programmes ${icon('arrow')}</a><a class="btn alt" href="/donate">Support the work</a></div></div><div class="photoWrap rv">${pic(await imageFor(env,'wesap'),{alt:'WESAP participants together outdoors',cls:'photo',sizes:'(max-width:960px) calc(100vw - 36px), 560px',w:1080,h:918})}</div></div>`}
+    ${(stories.results||[]).length?`<div style="margin-top:64px">${secHead('Stories','Lives <em>changed</em>','')}</div><div class="grid">${stories.results.map((st,i)=>`<article class="card rv"><div class="accentBar" style="background:${ACCENTS[i%4]}"></div>${st.image?`<div class="thumb">${pic(st.image,{alt:'',sizes:'(max-width:640px) calc(100vw - 36px), (max-width:1100px) 50vw, 384px',w:800,h:500})}</div>`:''}<div class="pad"><h3>${esc(st.title)}</h3><p class="mut" style="margin:0">${esc(st.body)}</p>${st.author?`<p class="small" style="margin-top:16px"><strong>${esc(st.author)}</strong>${st.author_role?' · '+esc(st.author_role):''}</p>`:''}</div></article>`).join('')}</div>`:''}
     </div></section>`;
     return layout(env,s,{title:'Impact',path,body});
   }
@@ -627,14 +706,14 @@ async function simplePage(env,s,path){
     const partners = await env.DB.prepare("SELECT * FROM partners WHERE logo<>'' OR name<>'' ORDER BY slot").all();
     const list = partners.results||[];
     const body = pagehead('Partners','Our Partners','Those who stand with us.') + `<section><div class="wrap">
-    ${list.length?`<div class="grid">${list.map(p=>`<article class="card"><div class="pad" style="text-align:center">${p.logo?`<img src="${esc(p.logo)}" alt="${esc(p.name)}" style="height:84px;object-fit:contain" width="280" height="84">`:''}<h3>${esc(p.name)}</h3><p class="mut">${esc(p.description)}</p>${p.url?`<a href="${esc(p.url)}" rel="noopener" style="font-weight:800">Visit →</a>`:''}</div></article>`).join('')}</div>`
-    :`<div class="emptyState rv"><img src="/logo-mark.png" alt="" width="512" height="512"><div class="eyebrow" style="justify-content:center">Partner with Kindline</div><h2 class="sec">Stand with <em>us</em></h2><p class="lead">We partner with companies, churches, and organisations to amplify impact for orphans, vulnerable children and widows. Partner logos will appear here as partnerships are confirmed.</p><div class="row" style="justify-content:center"><a class="btn" href="/contact">Start a conversation ${icon('arrow')}</a><a class="btn alt" href="/programmes">See the work</a></div></div>`}
+    ${list.length?`<div class="grid">${list.map(p=>`<article class="card"><div class="pad" style="text-align:center">${p.logo?`<img src="${esc(p.logo)}" alt="${esc(p.name)}" style="height:84px;width:auto;max-width:100%;object-fit:contain" width="280" height="84" loading="lazy" decoding="async">`:''}<h3>${esc(p.name)}</h3><p class="mut">${esc(p.description)}</p>${p.url?`<a href="${esc(p.url)}" rel="noopener" style="font-weight:800">Visit →</a>`:''}</div></article>`).join('')}</div>`
+    :`<div class="emptyState rv"><img src="/logo-mark-256.png" srcset="/logo-mark-128.png 128w, /logo-mark-256.png 256w" sizes="92px" alt="" width="92" height="92" loading="lazy"><div class="eyebrow" style="justify-content:center">Partner with Kindline</div><h2 class="sec">Stand with <em>us</em></h2><p class="lead">We partner with companies, churches, and organisations to amplify impact for orphans, vulnerable children and widows. Partner logos will appear here as partnerships are confirmed.</p><div class="row" style="justify-content:center"><a class="btn" href="/contact">Start a conversation ${icon('arrow')}</a><a class="btn alt" href="/programmes">See the work</a></div></div>`}
     </div></section>`;
     return layout(env,s,{title:'Partners',path,body});
   }
   if(path==='/news'){
     const news = await env.DB.prepare('SELECT * FROM news WHERE published=1 ORDER BY created_at DESC').all();
-    return layout(env,s,{title:'News',path,body:pagehead('News','News & Updates','Activities, events and announcements from the Foundation.')+`<section><div class="wrap"><div class="grid gridNews">${(news.results||[]).map((n,i)=>newsCard(n,i)).join('')||'<div class="emptyState rv"><img src="/logo-mark.png" alt="" width="512" height="512"><h2 class="sec">No updates yet</h2><p class="lead">News from the Foundation will appear here.</p></div>'}</div></div></section>`});
+    return layout(env,s,{title:'News',path,body:pagehead('News','News & Updates','Activities, events and announcements from the Foundation.')+`<section><div class="wrap"><div class="grid gridNews">${(news.results||[]).map((n,i)=>newsCard(n,i)).join('')||'<div class="emptyState rv"><img src="/logo-mark-256.png" srcset="/logo-mark-128.png 128w, /logo-mark-256.png 256w" sizes="92px" alt="" width="92" height="92" loading="lazy"><h2 class="sec">No updates yet</h2><p class="lead">News from the Foundation will appear here.</p></div>'}</div></div></section>`});
   }
   if(path==='/get-involved' || path==='/volunteer'){
     const vol = path==='/volunteer';
@@ -646,7 +725,7 @@ async function simplePage(env,s,path){
     </div>
     <div class="split" id="apply" style="margin-top:72px;align-items:start"><div class="rv"><div class="eyebrow">Volunteer</div><h2 class="sec">Volunteer <em>application</em></h2>
     <p class="lead">Tell us about yourself and how you would like to help. We will get back to you.</p>
-    <div class="photoWrap" style="margin-top:26px"><img class="photo" src="${esc(about)}" alt="Kindline volunteers" loading="lazy" decoding="async" width="1080" height="918"></div></div>
+    <div class="photoWrap" style="margin-top:26px">${pic(about,{alt:'Kindline volunteers',cls:'photo',sizes:'(max-width:960px) calc(100vw - 36px), 560px',w:1080,h:918})}</div></div>
     <form method="post" action="/volunteer" class="formCard rv">${honeypot}<h3>Tell us about yourself</h3>
     <div class="field"><label>Full name</label><input name="name" required></div>
     <div class="field"><label>Email</label><input name="email" type="email" required></div>
@@ -714,10 +793,10 @@ const ADMIN_NAV = [['/admin','Dashboard','grid'],['/admin/content','Site Content
 function adminLayout(s, session, title, body, path='/admin'){
   const nav = ADMIN_NAV.map(([h,l,ic])=>`<a href="${h}"${path===h||(h!=='/admin'&&path.startsWith(h+'/'))?' aria-current="page"':''}>${icon(ic)}${l}</a>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><meta name="theme-color" content="#7e2a5f"><meta name="app-version" content="${VERSION}"><title>${esc(title)} · Kindline Admin</title><link rel="icon" href="/logo-mark.png"><link rel="manifest" href="/manifest.webmanifest"><style>${CSS}</style></head><body>
+<meta name="robots" content="noindex"><meta name="theme-color" content="#7e2a5f"><meta name="app-version" content="${VERSION}"><title>${esc(title)} · Kindline Admin</title><link rel="icon" type="image/png" href="/logo-mark-128.png"><link rel="manifest" href="/manifest.webmanifest"><style>${CSS}</style></head><body>
 <a class="skip" href="#admin-main">Skip to content</a>
 <div class="adminShell"><aside class="adminSide">
-<div class="fbrand"><img src="/logo-mark.png" alt="" width="56" height="56"><span><span class="wm">Kindline Care</span><small>ADMIN CMS</small></span></div>
+<div class="fbrand">${LOGO_IMG(56)}<span><span class="wm">Kindline Care</span><small>ADMIN CMS</small></span></div>
 <nav aria-label="Admin">${nav}</nav>
 <div class="who"><span>${esc(session?.email||'')}</span>
 <form method="post" action="/admin/logout"><button type="submit">Log out</button></form></div>
@@ -801,7 +880,7 @@ async function adminPage(env, s, session, path, url){
     const body = msg + `<p class="mut">Six partner logo slots. Slots without a logo/name stay hidden on the public site.</p>` +
     (rows.results||[]).map(p=>`<form method="post" action="/admin/partners/save" enctype="multipart/form-data" class="formCard" style="padding:26px;margin-bottom:18px">${csrfField(env,session)}
     <input type="hidden" name="slot" value="${p.slot}"><h3 style="margin-top:0">Partner slot ${p.slot}</h3>
-    ${p.logo?`<img src="${esc(p.logo)}" alt="" style="height:64px;object-fit:contain" width="240" height="64"><label style="font-weight:600"><input type="checkbox" name="remove_logo" value="1" style="width:auto"> Remove logo</label>`:''}
+    ${p.logo?`<img src="${esc(p.logo)}" alt="" style="height:64px;width:auto;max-width:100%;object-fit:contain" width="240" height="64" loading="lazy"><label style="font-weight:600"><input type="checkbox" name="remove_logo" value="1" style="width:auto"> Remove logo</label>`:''}
     <div class="field"><label>Name</label><input name="name" value="${esc(p.name)}"></div>
     <div class="field"><label>Description</label><input name="description" value="${esc(p.description)}"></div>
     <div class="field"><label>Website URL</label><input name="url" value="${esc(p.url)}"></div>
@@ -841,7 +920,7 @@ async function adminPage(env, s, session, path, url){
     const body = msg + `<p class="mut">Upload a photo per slot, or remove it to fall back to the default. Uploads are stored in Cloudflare R2.</p>` +
     IMAGE_SLOTS.map(([slot,label,def])=>`<form method="post" action="/admin/images/save" enctype="multipart/form-data" class="formCard" style="padding:26px;margin-bottom:18px">${csrfField(env,session)}
     <input type="hidden" name="slot" value="${slot}"><h3 style="margin-top:0">${esc(label)}</h3>
-    <img src="${esc(map[slot]||def)}" alt="${esc(label)}" style="max-width:340px;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px" width="680" height="510">
+    <img src="${esc(map[slot]||def)}" alt="${esc(label)}" style="max-width:340px;width:100%;aspect-ratio:4/3;object-fit:${slot==='logo'?'contain':'cover'};${slot==='logo'?'background:#fff;padding:18px;':''}border-radius:14px" width="680" height="510" loading="lazy" decoding="async">
     <p class="small mut">${map[slot]?'Custom photo uploaded.':'Using default photo.'}</p>
     <div class="field"><label>Upload new photo</label><input type="file" name="photo" accept="image/*"></div>
     ${map[slot]?`<label style="font-weight:600"><input type="checkbox" name="remove" value="1" style="width:auto"> Remove photo (use default)</label><br>`:''}
@@ -1476,12 +1555,12 @@ export default {
       const progMatch = path.match(/^\/programmes\/([a-z0-9-]+)$/);
       if(progMatch){
         const p = await env.DB.prepare('SELECT * FROM programmes WHERE slug=? AND active=1').bind(progMatch[1]).first();
-        if(p) return html(layout(env,s,{title:p.title,desc:p.summary,path,body:pagehead(p.subtitle,p.title,p.summary)+`<section><div class="wrap">${p.image?`<div class="detailHero rv"><img src="${esc(p.image)}" alt="${esc(p.title)}" decoding="async" width="1600" height="750"></div>`:''}<div style="max-width:820px"><div class="prose rv">${paras(p.body)}</div><div class="row"><a class="btn" href="/donate">Support this work ${icon('heart')}</a><a class="btn alt" href="/volunteer">Volunteer</a><a class="btn alt" href="/programmes">All programmes</a></div></div></div></section>`}));
+        if(p) return html(layout(env,s,{title:p.title,desc:p.summary,path,body:pagehead(p.subtitle,p.title,p.summary)+`<section><div class="wrap">${p.image?`<div class="detailHero rv">${pic(p.image,{alt:p.title,sizes:'(max-width:1248px) calc(100vw - 48px), 1152px',loading:'',fp:true,w:1600,h:750})}</div>`:''}<div style="max-width:820px"><div class="prose rv">${paras(p.body)}</div><div class="row"><a class="btn" href="/donate">Support this work ${icon('heart')}</a><a class="btn alt" href="/volunteer">Volunteer</a><a class="btn alt" href="/programmes">All programmes</a></div></div></div></section>`}));
       }
       const newsMatch = path.match(/^\/news\/([a-z0-9-]+)$/);
       if(newsMatch){
         const n = await env.DB.prepare('SELECT * FROM news WHERE slug=? AND published=1').bind(newsMatch[1]).first();
-        if(n) return html(layout(env,s,{title:n.title,desc:n.excerpt,path,body:pagehead(n.category,n.title,n.excerpt)+`<section><div class="wrap" style="max-width:900px">${n.image?`<div class="detailHero rv"><img src="${esc(n.image)}" alt="${esc(n.title)}" decoding="async" width="1600" height="750"></div>`:''}<div class="prose rv">${paras(n.body)}</div><p class="mut small" style="font-weight:700;letter-spacing:.06em;text-transform:uppercase">${fmtDate(n.created_at)}</p><div class="row"><a class="btn alt" href="/news">All news ${icon('arrow')}</a></div></div></section>`}));
+        if(n) return html(layout(env,s,{title:n.title,desc:n.excerpt,path,body:pagehead(n.category,n.title,n.excerpt)+`<section><div class="wrap" style="max-width:900px">${n.image?`<div class="detailHero rv">${pic(n.image,{alt:n.title,sizes:'(max-width:948px) calc(100vw - 48px), 852px',loading:'',fp:true,w:1600,h:750})}</div>`:''}<div class="prose rv">${paras(n.body)}</div><p class="mut small" style="font-weight:700;letter-spacing:.06em;text-transform:uppercase">${fmtDate(n.created_at)}</p><div class="row"><a class="btn alt" href="/news">All news ${icon('arrow')}</a></div></div></section>`}));
       }
       const page = await simplePage(env,s,path);
       if(page) return html(page);
@@ -1520,10 +1599,10 @@ export default {
 function loginPage(s,email,error='',notice=''){
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><meta name="theme-color" content="#7e2a5f"><meta name="app-version" content="${VERSION}"><title>Admin Login | Kindline Care Foundation</title>
-<link rel="icon" href="/logo-mark.png"><link rel="manifest" href="/manifest.webmanifest"><style>${CSS}</style></head><body>
+<link rel="icon" type="image/png" href="/logo-mark-128.png"><link rel="manifest" href="/manifest.webmanifest"><style>${CSS}</style></head><body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="loginWrap"><div class="loginBrand"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true" width="512" height="512">
-<div class="fbrand"><img src="/logo-mark.png" alt="" width="56" height="56"><span><span class="wm">Kindline Care</span><small>FOUNDATION</small></span></div>
+<div class="loginWrap"><div class="loginBrand"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true" width="512" height="512" decoding="async">
+<div class="fbrand">${LOGO_IMG(56)}<span><span class="wm">Kindline Care</span><small>FOUNDATION</small></span></div>
 <div class="eyebrow" style="color:#f5b8d9">Administration</div>
 <h1>Restoring dignity.<br>Creating opportunity.</h1>
 <p>Sign in to manage programmes, news, partners, photos, submissions and donations — every feature unlocked, no plan gates.</p>
