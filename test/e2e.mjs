@@ -5,7 +5,7 @@ let pass = 0, fail = 0;
 const ok = (name, cond, extra='') => { if(cond){pass++;console.log('PASS',name);} else {fail++;console.log('FAIL',name,extra);} };
 const get = async p => { const r = await fetch(BASE+p); return {r, t: await r.text()}; };
 
-for (const p of ['/','/about','/programmes','/programmes/wesap','/impact','/partners','/news','/news/welcome','/get-involved','/volunteer','/donate','/contact','/privacy','/terms','/robots.txt','/sitemap.xml','/logo.png','/og-image.jpg']){
+for (const p of ['/','/about','/programmes','/programmes/wesap','/impact','/partners','/news','/news/welcome','/get-involved','/volunteer','/donate','/contact','/privacy','/terms','/status','/robots.txt','/sitemap.xml','/logo.png','/og-image.jpg','/manifest.webmanifest','/sw.js','/app.js','/icon-192.png']){
   const {r} = await get(p); ok('GET '+p, r.status===200, 'status '+r.status);
 }
 const home = await get('/');
@@ -20,7 +20,26 @@ ok('donate FNB block', donate.t.includes('63198221946'));
 const contact = await get('/contact');
 ok('contact service area', contact.t.includes('Chibombo District, Central Province') && contact.t.includes('Mtendere'));
 const health = await get('/api/health');
-ok('health v1.1.0', health.t.includes('"version":"1.1.0"'), health.t);
+ok('health v1.2.0', health.t.includes('"version":"1.2.0"') && health.t.includes('"db":"ok"'), health.t);
+ok('health no-store', (health.r.headers.get('cache-control')||'').includes('no-store'));
+const csp = home.r.headers.get('content-security-policy')||'';
+ok('security headers', csp.includes("script-src 'self';") && csp.includes("frame-ancestors 'none'") && csp.includes("base-uri 'self'") && csp.includes("form-action 'self'") && csp.includes("object-src 'none'") && csp.includes('img-src') && csp.includes('https:'), csp);
+ok('hsts + frame deny + permissions', (home.r.headers.get('strict-transport-security')||'').includes('max-age=') && home.r.headers.get('x-frame-options')==='DENY' && (home.r.headers.get('permissions-policy')||'').includes('camera=()'));
+ok('html no-store', (home.r.headers.get('cache-control')||'').includes('no-store'));
+ok('external app.js, no inline script', home.t.includes('/app.js?v=1.2.0') && !home.t.includes('<script>') && home.t.includes('manifest.webmanifest') && home.t.includes('name="app-version" content="1.2.0"'));
+ok('honeypot present', home.t.includes('name="website"') && donate.t.includes('name="website"') && contact.t.includes('name="website"'));
+const manifest = await get('/manifest.webmanifest');
+ok('manifest valid', (manifest.r.headers.get('content-type')||'').includes('manifest') && manifest.t.includes('Kindline') && manifest.t.includes('512x512'));
+const sw = await get('/sw.js');
+ok('service worker', sw.t.includes('kindline-v1.2.0') && (sw.r.headers.get('cache-control')||'').includes('no-cache'));
+const appjs = await get('/app.js?v=1.2.0');
+ok('versioned asset immutable', (appjs.r.headers.get('cache-control')||'').includes('immutable'));
+const logo = await get('/logo-mark.png');
+ok('static asset cache', (logo.r.headers.get('cache-control')||'').includes('max-age=86400') && (logo.r.headers.get('cache-control')||'').includes('stale-while-revalidate=604800'));
+const status = await get('/status');
+ok('status page', status.r.status===200 && status.t.includes('1.2.0') && status.t.includes('Database'));
+const news = await get('/news');
+ok('readable news date', /\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}/.test(news.t));
 
 for (const p of ['/about/','/programmes/','/programmes/wesap/','/impact/','/partners/','/news/','/news/welcome/','/get-involved/','/volunteer/','/donate/','/contact/','/privacy/','/terms/','/admin/login/']){
   const {r} = await get(p); ok('GET slash '+p, r.status===200, 'status '+r.status);
@@ -44,6 +63,18 @@ const dt = await r.text();
 ok('donate demo', r.status===200 && dt.includes('DEMO') && dt.includes('KC-'), dt.slice(0,200));
 r = await fetch(BASE+'/donate',{method:'POST',body:fd({amount:'50',currency:'ZMW',name:'Donor Test',email:'donor@example.com',idempotency:idem})});
 ok('donate idempotent', r.status===200 && (await r.text()).includes('KC-'));
+r = await fetch(BASE+'/donate',{method:'POST',body:fd({amount:'999',currency:'ZMW',name:'Donor Test',email:'donor@example.com',idempotency:idem})});
+ok('donate duplicate different amount 409', r.status===409, 'status '+r.status);
+r = await fetch(BASE+'/donate',{method:'POST',body:fd({amount:'2000000',currency:'ZMW',name:'Donor Test',email:'donor@example.com',idempotency:idem+'-cap'})});
+ok('donate cap 400', r.status===400, 'status '+r.status);
+r = await fetch(BASE+'/donate',{method:'POST',body:fd({amount:'50',currency:'XXX',name:'Donor Test',email:'donor@example.com',idempotency:idem+'-cur'})});
+ok('donate currency whitelist 400', r.status===400, 'status '+r.status);
+r = await fetch(BASE+'/donate',{method:'POST',body:fd({amount:'50',currency:'ZMW',name:'Bot',email:'bot@example.com',website:'http://spam.example',idempotency:idem+'-bot'})});
+ok('donate honeypot pretends success', r.status===200 && (await r.text()).includes('Thank you'));
+r = await fetch(BASE+'/contact',{method:'POST',body:fd({name:'Bot',email:'bot@example.com',message:'spam',website:'filled'})});
+ok('contact honeypot pretends success', r.status===200 && (await r.text()).includes('message received'));
+r = await fetch(BASE+'/contact',{method:'POST',headers:{origin:'https://evil.example'},body:fd({name:'Eve',email:'eve@example.com',message:'hi'})});
+ok('cross-site origin blocked 403', r.status===403, 'status '+r.status);
 r = await fetch(BASE+'/webhooks/lenco',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({reference:'KC-FAKE',status:'successful'})});
 ok('webhook forged rejected', [401,501].includes(r.status), 'status '+r.status);
 
@@ -83,8 +114,40 @@ if (PW){
   const cf = new FormData(); cf.set('_csrf',csrf);
   const contentPage = await (await fetch(BASE+'/admin/content',{headers:H})).text();
   ok('content page fields', contentPage.includes('contact_email') && contentPage.includes('service_area'));
+  const badUser = new FormData(); badUser.set('_csrf',csrf); badUser.set('email','not-an-email'); badUser.set('name','Bad'); badUser.set('password','short');
+  r = await fetch(BASE+'/admin/users/add',{method:'POST',headers:H,body:badUser,redirect:'manual'});
+  ok('users/add validates email+password', r.status===303 && decodeURIComponent(r.headers.get('location')||'').includes('not added'), r.headers.get('location'));
+  if (/127\.0\.0\.1|localhost/.test(BASE)){
+    // Session revocation: second session dies when the password changes.
+    r = await fetch(BASE+'/admin/login',{method:'POST',body:fd({email:'admin@kindlinecare.org',password:PW}),redirect:'manual'});
+    const cookie2 = (r.headers.get('set-cookie')||'').split(';')[0];
+    const usersPage = await (await fetch(BASE+'/admin/users',{headers:H})).text();
+    const csrf2 = (usersPage.match(/name="_csrf" value="([^"]+)"/)||[])[1];
+    const pwForm = new FormData(); pwForm.set('_csrf',csrf2); pwForm.set('current',PW); pwForm.set('password',PW+'-rotated-1');
+    r = await fetch(BASE+'/admin/users/password',{method:'POST',headers:H,body:pwForm,redirect:'manual'});
+    const cookie3 = (r.headers.get('set-cookie')||'').split(';')[0];
+    ok('password change reissues session', r.status===303 && cookie3.includes('kc_session'));
+    const stale = await fetch(BASE+'/admin',{headers:{cookie:cookie2},redirect:'manual'});
+    ok('old session revoked after password change', stale.status===303 && (stale.headers.get('location')||'').includes('/admin/login'));
+    const fresh = await fetch(BASE+'/admin',{headers:{cookie:cookie3}});
+    ok('new session works', fresh.status===200);
+    // restore original password for repeat local runs
+    const usersPage2 = await (await fetch(BASE+'/admin/users',{headers:{cookie:cookie3}})).text();
+    const csrf3 = (usersPage2.match(/name="_csrf" value="([^"]+)"/)||[])[1];
+    const back = new FormData(); back.set('_csrf',csrf3); back.set('current',PW+'-rotated-1'); back.set('password',PW);
+    r = await fetch(BASE+'/admin/users/password',{method:'POST',headers:{cookie:cookie3},body:back,redirect:'manual'});
+    ok('password restored', r.status===303);
+  }
   const exp = await fetch(BASE+'/admin/export',{headers:H});
   ok('export json', exp.status===200 && (await exp.text()).includes('programmes'));
+}
+if (PW){
+  let saw429 = false, retryAfter = '';
+  for (let i=0;i<12 && !saw429;i++){
+    const rr = await fetch(BASE+'/admin/login',{method:'POST',body:fd({email:'admin@kindlinecare.org',password:'wrong-password-'+i}),redirect:'manual'});
+    if (rr.status===429){ saw429 = true; retryAfter = rr.headers.get('retry-after')||''; }
+  }
+  ok('login rate limit 429 + Retry-After', saw429 && Number(retryAfter)>0, 'retry-after '+retryAfter);
 }
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail?1:0);

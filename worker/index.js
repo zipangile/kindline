@@ -1,11 +1,39 @@
 // Kindline Care Foundation — Cloudflare Worker (D1 + R2 + Static Assets)
-// v1.1.0 premium UX overhaul 29 Dec 2026 (v1.0.0 rebuild same day). No plan gates: every feature unlocked.
-import { scryptSync, randomBytes, createHmac, timingSafeEqual } from 'node:crypto';
+// v1.2.0 platform-standards upgrade 29 Dec 2026 (security/perf/PWA; v1.1.0 UX, v1.0.0 rebuild same day). No plan gates: every feature unlocked.
+import { scryptSync, randomBytes, createHmac, createHash, timingSafeEqual } from 'node:crypto';
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const slugify = s => String(s||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80) || 'item';
 const now = () => new Date().toISOString();
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const fmtDate = v => { const raw=String(v||''); const d = new Date(raw.length<=10 ? raw+'T00:00:00Z' : raw.replace(' ','T') + (raw.includes('T')||raw.endsWith('Z')?'':'Z')); return isNaN(d) ? esc(String(v||'').slice(0,10)) : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+const safeEqual = (a,b) => { const x=Buffer.from(String(a)), y=Buffer.from(String(b)); return x.length===y.length && timingSafeEqual(x,y); };
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+// Per-isolate IP rate limits (best-effort; resets when the isolate recycles).
+const rateBuckets = new Map();
+function rateLimit(req, bucket, limit, windowMs){
+  const ip = req.headers.get('cf-connecting-ip') || (req.headers.get('x-forwarded-for')||'').split(',')[0].trim() || 'unknown';
+  const key = bucket+':'+ip, t = Date.now();
+  let hits = (rateBuckets.get(key)||[]).filter(x => t-x < windowMs);
+  if (hits.length >= limit){ rateBuckets.set(key,hits); return Math.max(1, Math.ceil((windowMs-(t-hits[0]))/1000)); }
+  hits.push(t); rateBuckets.set(key,hits);
+  if (rateBuckets.size > 5000) for (const [k,v] of rateBuckets) if (!v.length || t-v[v.length-1] >= windowMs) rateBuckets.delete(k);
+  return 0;
+}
+function originOk(req){
+  const origin = req.headers.get('origin');
+  if (!origin) return true; // non-browser clients send no Origin
+  try { return new URL(origin).host === new URL(req.url).host; } catch { return false; }
+}
+const honeypot = `<div class="hp" aria-hidden="true"><label>Website (leave blank)<input name="website" tabindex="-1" autocomplete="off"></label></div>`;
+const successTick = `<div class="successTick" aria-hidden="true"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M15 27l7.5 7.5L37 19"/></svg></div>`;
+function statValue(st){
+  const m = String(st.value).trim().match(/^(\D*?)([\d,]+(?:\.\d+)?)(\D*)$/);
+  if (!m) return esc(st.value);
+  const num = m[2].replace(/,/g,''), dec = (num.split('.')[1]||'').length;
+  return `<span data-count="${num}" data-count-prefix="${esc(m[1])}" data-count-suffix="${esc(m[3])}" data-count-decimals="${dec}">${esc(st.value)}</span>`;
+}
 
 const SEED_SETTINGS = {
   site_name:'Kindline Care Foundation',
@@ -47,7 +75,12 @@ const VALUES = [
   ['Service','Transforming care into meaningful action that impacts lives.'],
 ];
 
-async function ensureSeed(env){
+let seedPromise = null;
+function ensureSeed(env){
+  if (!seedPromise) seedPromise = doSeed(env).catch(e => { seedPromise = null; throw e; });
+  return seedPromise;
+}
+async function doSeed(env){
   const c = await env.DB.prepare('SELECT COUNT(*) n FROM settings').first();
   if (!c || c.n === 0){
     const stmts = Object.entries(SEED_SETTINGS).map(([k,v]) => env.DB.prepare('INSERT OR IGNORE INTO settings(k,v) VALUES(?,?)').bind(k,v));
@@ -75,23 +108,31 @@ function verifyPassword(pw, stored){
     return hash.length === exp.length && timingSafeEqual(hash, exp);
   }catch{ return false; }
 }
+const DUMMY_HASH = 'scrypt$16384$v9jPQO7qbyLJCT9//MmFtw==$8GV3NefEPvTAujKiPRO4S5yQaPK5trKRAGviZEgcgJofoGurXeGV+CYDTDqR2//x0DoJqQQrKHHkN4QKuloT2A=='; // verified against when the admin email does not exist (login timing)
 function sign(env, data){ return createHmac('sha256', env.SESSION_SECRET || 'dev').update(data).digest('base64url'); }
-function makeSession(env, email){
-  const payload = Buffer.from(JSON.stringify({email, exp: Date.now()+1000*60*60*12})).toString('base64url');
+const pvOf = passwordHash => createHash('sha256').update(String(passwordHash||'')).digest('hex').slice(0,16);
+function makeSession(env, email, passwordHash){
+  // pv binds the session to the current password hash: changing the password
+  // (or deleting the admin) revokes every other session. v1.2.0 sessions
+  // issued before this change have no pv and are invalidated once.
+  const payload = Buffer.from(JSON.stringify({email, pv: pvOf(passwordHash), exp: Date.now()+1000*60*60*12})).toString('base64url');
   return `${payload}.${sign(env,payload)}`;
 }
 function readSession(env, req){
   const cookie = req.headers.get('cookie') || '';
   const m = cookie.match(/kc_session=([^;]+)/); if(!m) return null;
   const [payload, sig] = decodeURIComponent(m[1]).split('.');
-  if(!payload || !sig || sign(env,payload) !== sig) return null;
+  if(!payload || !sig || !safeEqual(sign(env,payload), sig)) return null;
   try{ const s = JSON.parse(Buffer.from(payload,'base64url').toString()); return s.exp > Date.now() ? s : null; }catch{ return null; }
 }
-const csrfFor = (env, session) => session ? sign(env,'csrf:'+session.email).slice(0,32) : '';
+const csrfFor = (env, session) => session ? sign(env,'csrf:'+session.email+':'+(session.pv||'')).slice(0,32) : '';
+let settingsCache = null;
 async function settings(env){
+  if (settingsCache && Date.now()-settingsCache.at < 30000) return settingsCache.value;
   const rows = await env.DB.prepare('SELECT k,v FROM settings').all();
   const s = {...SEED_SETTINGS};
   for (const r of rows.results || []) if (r.v !== '') s[r.k] = r.v;
+  settingsCache = {at: Date.now(), value: s};
   return s;
 }
 async function imageFor(env, slot){
@@ -301,15 +342,38 @@ th{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);
 .js .rv{opacity:0;transform:translateY(22px);transition:opacity .6s ease,transform .6s ease}
 .js .rv.in{opacity:1;transform:none}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{transition:none!important;animation:none!important}.js .rv{opacity:1;transform:none}.card:hover,.path:hover,.val:hover,.btn:hover{transform:none}}
+.hp{position:absolute!important;left:-9999px!important;width:1px;height:1px;overflow:hidden;opacity:0}
+.btn{min-height:48px;transition:transform .18s cubic-bezier(.34,1.56,.64,1),box-shadow .18s ease}
+.btn:active{transform:scale(.97)}
+nav.main a{display:inline-flex;align-items:center;min-height:44px}
+footer.site .flinks a{display:flex;align-items:center;min-height:44px;padding:5px 0}
+.socials a{display:inline-flex;align-items:center;min-height:44px}
+.presets button{min-height:48px}
+.presets button:active{transform:scale(.97)}
+input,textarea,select{min-height:48px}
+.toastWrap{position:fixed;left:50%;transform:translateX(-50%);bottom:22px;z-index:300;display:flex;flex-direction:column;gap:10px;align-items:center;width:min(94vw,560px)}
+.toast{display:flex;align-items:center;gap:14px;background:#17222f;color:#fff;border-radius:16px;padding:14px 18px;box-shadow:0 18px 44px rgba(0,0,0,.28);font-weight:650;opacity:0;transform:translateY(14px);transition:opacity .3s ease,transform .3s cubic-bezier(.34,1.56,.64,1);max-width:100%}
+.toast.in{opacity:1;transform:none}
+.toast button{background:linear-gradient(135deg,var(--mag),var(--plum));color:#fff;border:0;border-radius:999px;padding:10px 20px;font-weight:800;cursor:pointer;font-family:inherit;min-height:44px}
+.toast button.toastClose{background:none;padding:6px 8px;font-size:20px;line-height:1;min-height:44px;min-width:44px}
+.successTick{width:76px;height:76px;margin:0 auto 8px}
+.successTick svg{width:100%;height:100%;fill:none;stroke:var(--grn);stroke-width:3.4;stroke-linecap:round;stroke-linejoin:round}
+.successTick circle{stroke-dasharray:151;stroke-dashoffset:151;animation:tickCircle .6s ease forwards}
+.successTick path{stroke-dasharray:34;stroke-dashoffset:34;animation:tickPath .45s .45s ease forwards}
+@keyframes tickCircle{to{stroke-dashoffset:0}}
+@keyframes tickPath{to{stroke-dashoffset:0}}
+.stat b{font-variant-numeric:tabular-nums}
+.dangerBtn{color:#b00;background:none;border:0;cursor:pointer;font-weight:700;min-height:44px;padding:8px 10px;font-family:inherit}
+.linkBtn{background:none;border:0;cursor:pointer;font-weight:700;color:var(--blu);min-height:44px;padding:8px 10px;font-family:inherit}
 /* admin */
-.adminShell{display:grid;grid-template-columns:264px 1fr;min-height:100vh;background:#f6f1e7}
-.adminSide{background:#17222f;color:#c3d2e2;padding:26px 18px;position:sticky;top:0;height:100vh;overflow:auto}
+.adminShell{display:grid;grid-template-columns:264px 1fr;min-height:100vh;min-height:100svh;background:#f6f1e7}
+.adminSide{background:#17222f;color:#c3d2e2;padding:26px 18px;position:sticky;top:0;height:100vh;height:100svh;overflow:auto}
 .adminSide .fbrand{margin:0 6px 26px}
-.adminSide nav a{display:flex;align-items:center;gap:11px;color:#c3d2e2;font-weight:600;font-size:15px;padding:11px 14px;border-radius:12px;margin-bottom:3px}
+.adminSide nav a{display:flex;align-items:center;min-height:44px;gap:11px;color:#c3d2e2;font-weight:600;font-size:15px;padding:11px 14px;border-radius:12px;margin-bottom:3px}
 .adminSide nav a:hover{background:#21303f;color:#fff;text-decoration:none}
 .adminSide nav a[aria-current="page"]{background:linear-gradient(135deg,var(--mag),var(--plum));color:#fff}
 .adminSide .who{border-top:1px solid #2a3c50;margin-top:24px;padding:18px 8px 0;font-size:13.5px;word-break:break-all}
-.adminSide .who button{background:none;border:1px solid #3a4f68;color:#fff;border-radius:999px;padding:8px 18px;font-weight:700;cursor:pointer;margin-top:12px;font-family:inherit}
+.adminSide .who button{background:none;border:1px solid #3a4f68;color:#fff;border-radius:999px;padding:8px 18px;min-height:44px;font-weight:700;cursor:pointer;margin-top:12px;font-family:inherit}
 .adminMain{padding:44px 44px 72px;min-width:0}
 .adminMain h1{font-family:var(--serif);font-weight:400;font-size:40px;margin:0 0 8px}
 .adminMain .lead{margin-bottom:30px}
@@ -319,14 +383,14 @@ th{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);
 .statGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:16px;margin-bottom:34px}
 .statGrid .stat{padding:22px}
 .statGrid .stat b{font-size:38px}
-.loginWrap{min-height:100vh;display:grid;grid-template-columns:1.1fr .9fr}
+.loginWrap{min-height:100vh;min-height:100svh;display:grid;grid-template-columns:1.1fr .9fr}
 .loginBrand{background:linear-gradient(150deg,#241a2e,#4a1e46 75%);color:#fff;padding:64px;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:hidden}
 .loginBrand .mark{position:absolute;right:-70px;bottom:-70px;width:380px;opacity:.15;transform:rotate(10deg)}
 .loginBrand h1{font-family:var(--serif);font-weight:400;font-size:clamp(38px,4.4vw,58px);line-height:1.08;margin:22px 0 16px}
 .loginBrand p{color:#eed9e8;font-size:18px;max-width:480px}
 .loginFormSide{display:grid;place-items:center;padding:40px 24px;background:var(--bg)}
 .loginCard{width:100%;max-width:440px}
-@media(max-width:1080px){nav.main a{padding:9px 8px;font-size:14.5px}.brand .wm{font-size:21px}}
+@media(max-width:1140px){nav.main a{padding:9px 6px;font-size:14px}.brand .wm{font-size:20px}.brand img{height:44px;width:44px}.btn.donate{padding:11px 18px;margin-left:4px}}
 @media(max-width:960px){
  nav.main{display:none}.btn.donate{margin-left:auto}.menuBtn{display:inline-flex;margin-left:10px}
  .drawer{display:block;position:absolute;left:16px;right:16px;top:calc(100% + 8px);background:#fff;border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);padding:14px;opacity:0;transform:translateY(-8px);pointer-events:none;transition:opacity .2s ease,transform .2s ease}
@@ -364,17 +428,7 @@ th{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);
 
 const NAV = [['/','Home'],['/about','About'],['/programmes','Programmes'],['/impact','Impact'],['/partners','Partners'],['/news','News'],['/get-involved','Get Involved'],['/contact','Contact']];
 const isCurrent = (path,href) => href==='/' ? path==='/' : (path===href || path.startsWith(href+'/'));
-const SCRIPT = `<script>
-document.documentElement.classList.add('js');
-var mb=document.querySelector('.menuBtn'),dr=document.querySelector('.drawer');
-if(mb&&dr){mb.addEventListener('click',function(){var o=dr.classList.toggle('open');mb.setAttribute('aria-expanded',o);mb.setAttribute('aria-label',o?'Close menu':'Open menu');});
-document.addEventListener('click',function(e){if(dr.classList.contains('open')&&!e.target.closest('header.site')){dr.classList.remove('open');mb.setAttribute('aria-expanded','false');}});
-document.addEventListener('keydown',function(e){if(e.key==='Escape'&&dr.classList.contains('open')){dr.classList.remove('open');mb.setAttribute('aria-expanded','false');mb.focus();}});}
-document.querySelectorAll('label:not([for])').forEach(function(l,i){var f=l.parentElement&&l.parentElement.querySelector('input,textarea,select');if(f&&f.type!=='hidden'&&f.type!=='checkbox'){if(!f.id)f.id='f-'+i+'-'+(f.name||'field');l.setAttribute('for',f.id);}});
-var rv=document.querySelectorAll('.rv');
-if('IntersectionObserver' in window&&rv.length){var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}});},{threshold:.08,rootMargin:'0px 0px -4% 0px'});rv.forEach(function(el){io.observe(el);});setTimeout(function(){rv.forEach(function(el){el.classList.add('in');});},3500);}
-else rv.forEach(function(el){el.classList.add('in');});
-</script>`;
+const SCRIPT = `<script src="/app.js?v=${VERSION}" defer></script>`;
 function layout(env, s, {title, desc, path='/', body, noindex=false}){
   const base = 'https://kindlinecare.org';
   const navLinks = NAV.map(([h,l])=>`<a href="${h}"${isCurrent(path,h)?' aria-current="page"':''}>${l}</a>`).join('');
@@ -383,7 +437,7 @@ function layout(env, s, {title, desc, path='/', body, noindex=false}){
 <link rel="canonical" href="${base}${path}">${noindex?'<meta name="robots" content="noindex">':''}
 <meta property="og:title" content="${esc(title)} | Kindline Care Foundation"><meta property="og:description" content="${esc(desc||s.hero_sub)}">
 <meta property="og:image" content="${base}/og-image.jpg"><meta property="og:url" content="${base}${path}"><meta property="og:type" content="website">
-<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#7e2a5f"><link rel="icon" href="/logo-mark.png"><style>${CSS}</style></head><body>
+<meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#7e2a5f"><meta name="app-version" content="${VERSION}"><link rel="icon" href="/logo-mark.png"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon-192.png"><style>${CSS}</style></head><body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site"><div class="rainbow"></div><div class="wrap nav">
 <a class="brand" href="/" aria-label="Kindline Care Foundation — home"><img src="/logo-mark.png" alt="" width="50" height="50"><span><span class="wm">Kindline <b>Care</b></span><small>FOUNDATION</small></span></a>
@@ -402,19 +456,19 @@ function layout(env, s, {title, desc, path='/', body, noindex=false}){
 <div><h4>Contact</h4><div class="flinks"><a href="mailto:${esc(s.contact_email)}">${esc(s.contact_email)}</a><a href="tel:${esc(s.contact_phone.replace(/\s/g,''))}">${esc(s.contact_phone)}</a><a href="tel:${esc(s.contact_phone2.replace(/\s/g,''))}">${esc(s.contact_phone2)}</a></div>
 <p>${esc(s.contact_address)}<br>Service area: ${esc(s.service_area)}</p></div>
 </div><div class="fbottom"><span>© ${new Date().getFullYear()} Kindline Care Foundation. All rights reserved.</span>
-<span><a href="/privacy">Privacy</a> &nbsp;·&nbsp; <a href="/terms">Terms</a> &nbsp;·&nbsp; <a href="/admin/login">Admin</a></span></div></div></footer>
+<span><a href="/privacy">Privacy</a> &nbsp;·&nbsp; <a href="/terms">Terms</a> &nbsp;·&nbsp; <a href="/status">Status</a> &nbsp;·&nbsp; <a href="/admin/login">Admin</a></span></div></div></footer>
 ${SCRIPT}</body></html>`;
 }
-const pagehead = (kicker,title,sub) => `<div class="pagehead"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true"><div class="wrap"><div class="inner">
+const pagehead = (kicker,title,sub) => `<div class="pagehead"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true" width="512" height="512"><div class="wrap"><div class="inner">
 <div class="crumbs"><a href="/">Home</a> &nbsp;/&nbsp; ${esc(kicker)}</div>
 <div class="eyebrow">${esc(kicker)}</div><h1>${esc(title)}</h1>${sub?`<p class="sub2">${esc(sub)}</p>`:''}</div></div></div>`;
 const paras = t => String(t||'').split(/\n{2,}/).map(p=>`<p>${esc(p).replace(/\n/g,'<br>')}</p>`).join('');
 const ACCENTS = ['var(--mag)','var(--org)','var(--grn)','var(--blu)'];
-const progCard = (p,i=0) => `<article class="card rv"><div class="accentBar" style="background:${ACCENTS[i%4]}"></div>${p.image?`<div class="thumb"><img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy" decoding="async"><span class="tag">${esc(p.subtitle)}</span></div>`:''}<div class="pad"><h3><a href="/programmes/${esc(p.slug)}">${esc(p.title)}</a></h3><p class="mut" style="margin:0">${esc(p.summary)}</p><a class="more" href="/programmes/${esc(p.slug)}">Learn more ${icon('arrow')}</a></div></article>`;
-const newsCard = (n,i=0) => `<article class="card rv"><div class="accentBar" style="background:${ACCENTS[(i+1)%4]}"></div>${n.image?`<div class="thumb"><img src="${esc(n.image)}" alt="${esc(n.title)}" loading="lazy" decoding="async"><span class="tag">${esc(n.category)}</span></div>`:''}<div class="pad"><p class="small mut" style="margin:0 0 8px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">${esc(String(n.created_at||'').slice(0,10))}</p><h3><a href="/news/${esc(n.slug)}">${esc(n.title)}</a></h3><p class="mut" style="margin:0">${esc(n.excerpt)}</p><a class="more" href="/news/${esc(n.slug)}">Read more ${icon('arrow')}</a></div></article>`;
+const progCard = (p,i=0) => `<article class="card rv"><div class="accentBar" style="background:${ACCENTS[i%4]}"></div>${p.image?`<div class="thumb"><img src="${esc(p.image)}" alt="${esc(p.title)}" loading="lazy" decoding="async" width="800" height="500"><span class="tag">${esc(p.subtitle)}</span></div>`:''}<div class="pad"><h3><a href="/programmes/${esc(p.slug)}">${esc(p.title)}</a></h3><p class="mut" style="margin:0">${esc(p.summary)}</p><a class="more" href="/programmes/${esc(p.slug)}">Learn more ${icon('arrow')}</a></div></article>`;
+const newsCard = (n,i=0) => `<article class="card rv"><div class="accentBar" style="background:${ACCENTS[(i+1)%4]}"></div>${n.image?`<div class="thumb"><img src="${esc(n.image)}" alt="${esc(n.title)}" loading="lazy" decoding="async" width="800" height="500"><span class="tag">${esc(n.category)}</span></div>`:''}<div class="pad"><p class="small mut" style="margin:0 0 8px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">${fmtDate(n.created_at)}</p><h3><a href="/news/${esc(n.slug)}">${esc(n.title)}</a></h3><p class="mut" style="margin:0">${esc(n.excerpt)}</p><a class="more" href="/news/${esc(n.slug)}">Read more ${icon('arrow')}</a></div></article>`;
 const secHead = (kicker,title,lead,center=false) => `<div class="secHead rv${center?' center':''}"><div class="eyebrow">${esc(kicker)}</div><h2 class="sec">${title}</h2>${lead?`<p class="lead">${lead}</p>`:''}</div>`;
 const valuesHtml = () => `<div class="values">${VALUES.map(([n,d],i)=>`<div class="val rv"><div class="disc" style="background:${ACCENTS[i%4]}">${icon(['shield','heart','hand','users','spark'][i%5])}</div><h4>${n}</h4><p>${d}</p></div>`).join('')}</div>`;
-const vmHtml = s => `<div class="vm"><div class="vmCard vision rv"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true"><div class="eyebrow" style="color:#f5b8d9">Our Vision</div><p class="big" style="margin-top:16px">“${esc(s.vision)}”</p></div>
+const vmHtml = s => `<div class="vm"><div class="vmCard vision rv"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true" width="512" height="512"><div class="eyebrow" style="color:#f5b8d9">Our Vision</div><p class="big" style="margin-top:16px">“${esc(s.vision)}”</p></div>
 <div class="vmCard mission rv"><div class="eyebrow">Our Mission</div><h3 style="margin-top:14px">Empowerment, not just relief</h3><p class="mut">${esc(s.mission)}</p></div></div>`;
 
 async function homePage(env, s){
@@ -435,7 +489,7 @@ async function homePage(env, s){
   <div class="heroMeta"><span class="chip"><span class="dot" style="background:var(--mag)"></span>Orphans &amp; vulnerable children</span>
   <span class="chip"><span class="dot" style="background:var(--org)"></span>Widows</span>
   <span class="chip"><span class="dot" style="background:var(--grn)"></span>${esc(s.service_area)}</span></div></div>
-  <div class="heroArt"><div class="frame"><img src="${esc(hero)}" alt="Children and community members at a Kindline Care Foundation gathering" fetchpriority="high" decoding="async"></div>
+  <div class="heroArt"><div class="frame"><img src="${esc(hero)}" alt="Children and community members at a Kindline Care Foundation gathering" fetchpriority="high" decoding="async" width="916" height="534"></div>
   <div class="heroCard"><b>My care. Your care. Our care.</b><span>Community-led support from ${esc(s.contact_address)} to ${esc(s.service_area)}.</span></div></div>
   </div>
   <div class="pathways">
@@ -443,7 +497,7 @@ async function homePage(env, s){
   <a class="path rv" href="/programmes/wesap"><span class="disc" style="background:var(--mag)">${icon('heart')}</span><span><h3>Widows rebuilding</h3><p>WESAP skills training that turns practical ability into income and independence.</p></span></a>
   <a class="path rv" href="/programmes/community-development"><span class="disc" style="background:var(--grn)">${icon('users')}</span><span><h3>Communities leading</h3><p>Water, health outreach and local projects owned by the community itself.</p></span></a>
   </div></div></div>
-  <section><div class="wrap split"><div class="photoWrap rv"><img class="photo" src="${esc(about)}" alt="A Kindline volunteer talking with children" loading="lazy" decoding="async"></div>
+  <section><div class="wrap split"><div class="photoWrap rv"><img class="photo" src="${esc(about)}" alt="A Kindline volunteer talking with children" loading="lazy" decoding="async" width="1080" height="918"></div>
   <div class="rv"><div class="eyebrow">Who we are</div><h2 class="sec">Care that restores <em>dignity</em></h2>
   <p class="lead">Kindline Care Foundation works for positive change in the lives of orphans, vulnerable children, and widows — from Mtendere, Lusaka to ${esc(s.service_area)}.</p>
   <p class="mut" style="font-size:17.5px">Community-based interventions that restore dignity, create opportunity, and promote sustainable development — going beyond immediate relief to build long-term resilience and self-reliance.</p>
@@ -451,21 +505,21 @@ async function homePage(env, s){
   <section class="white"><div class="wrap">${secHead('What we do','Our <em>programmes</em>','Empowering lives through targeted, community-based interventions — each one built with the people it serves.')}
   <div class="grid">${progList.map((p,i)=>progCard(p,i)).join('')}</div></div></section>
   ${(stats.results||[]).length?`<section><div class="wrap">${secHead('Impact','Change you can <em>see</em>','Verified figures from the Foundation’s work.')}
-  <div class="stats">${stats.results.map((st,i)=>`<div class="stat rv" style="border-top-color:${ACCENTS[i%4]}"><b>${esc(st.value)}</b><span>${esc(st.label)}</span>${st.description?`<div class="small">${esc(st.description)}</div>`:''}</div>`).join('')}</div></div></section>`:''}
+  <div class="stats">${stats.results.map((st,i)=>`<div class="stat rv" style="border-top-color:${ACCENTS[i%4]}"><b>${statValue(st)}</b><span>${esc(st.label)}</span>${st.description?`<div class="small">${esc(st.description)}</div>`:''}</div>`).join('')}</div></div></section>`:''}
   <section${(stats.results||[]).length?' class="white"':''}><div class="wrap">${secHead('Why we exist','Vision, mission &amp; <em>values</em>','')}
   ${vmHtml(s)}${valuesHtml()}</div></section>
   ${(partners.results||[]).length?`<section class="white"><div class="wrap">${secHead('Our partners','Those who <em>stand with us</em>','',true)}
-  <div class="partners">${partners.results.map(p=>p.url?`<a href="${esc(p.url)}" rel="noopener"><img src="${esc(p.logo)}" alt="${esc(p.name||'Partner logo')}" loading="lazy"></a>`:`<span class="plogo"><img src="${esc(p.logo)}" alt="${esc(p.name||'Partner logo')}" loading="lazy"></span>`).join('')}</div></div></section>`:''}
+  <div class="partners">${partners.results.map(p=>p.url?`<a href="${esc(p.url)}" rel="noopener"><img src="${esc(p.logo)}" alt="${esc(p.name||'Partner logo')}" loading="lazy" width="240" height="72"></a>`:`<span class="plogo"><img src="${esc(p.logo)}" alt="${esc(p.name||'Partner logo')}" loading="lazy" width="240" height="72"></span>`).join('')}</div></div></section>`:''}
   ${(news.results||[]).length?`<section class="white"><div class="wrap">${secHead('News & updates','Latest from <em>Kindline</em>','Activities, events and announcements from the Foundation.')}
   <div class="grid gridNews">${news.results.map((n,i)=>newsCard(n,i)).join('')}</div>
   <div class="row"><a class="btn alt" href="/news">All news ${icon('arrow')}</a></div></div></section>`:''}
-  <section><div class="wrap"><div class="cta rv"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true">
+  <section><div class="wrap"><div class="cta rv"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true" width="512" height="512">
   <div class="eyebrow" style="color:#f5b8d9">Join the care line</div>
   <h2 style="margin-top:16px">My care. Your care.<br>Our care.</h2>
   <p>Volunteer, partner, or give — every act of care helps a child learn and a widow rebuild with dignity.</p>
   <div class="row"><a class="btn white" href="/get-involved">Get involved ${icon('arrow')}</a><a class="btn alt" href="/volunteer" style="color:#fff!important;box-shadow:inset 0 0 0 2px rgba(255,255,255,.75)">Volunteer</a></div></div>
   <div class="newsCard rv"><h3>Stay in the loop</h3><p class="mut" style="margin:0">Occasional updates from the Foundation. No spam, unsubscribe anytime.</p>
-  <form class="subForm" method="post" action="/subscribe"><input type="email" name="email" required placeholder="Your email address" aria-label="Email address" autocomplete="email"><button class="btn blue" type="submit">Subscribe</button></form></div>
+  <form class="subForm" method="post" action="/subscribe">${honeypot}<input type="email" name="email" required placeholder="Your email address" aria-label="Email address" autocomplete="email"><button class="btn blue" type="submit">Subscribe</button></form></div>
   </div></section>`;
   return layout(env,s,{title:'Home',path:'/',body});
 }
@@ -477,7 +531,7 @@ async function simplePage(env,s,path){
     <section><div class="wrap split" style="align-items:start"><div class="rv"><div class="eyebrow">Our story</div><h2 class="sec">Who we <em>are</em></h2><div class="prose">${paras(s.about_body)}</div>
     <div class="heroMeta"><span class="chip"><span class="dot" style="background:var(--blu)"></span>Based in ${esc(s.contact_address)}</span>
     <span class="chip"><span class="dot" style="background:var(--grn)"></span>Serving ${esc(s.service_area)}</span></div></div>
-    <div class="photoWrap rv"><img class="photo" src="${esc(about)}" alt="Kindline Care Foundation community" loading="lazy" decoding="async"></div></div></section>
+    <div class="photoWrap rv"><img class="photo" src="${esc(about)}" alt="Kindline Care Foundation community" loading="lazy" decoding="async" width="1080" height="918"></div></div></section>
     <section class="white"><div class="wrap">${secHead('Why we exist','Vision, mission &amp; <em>values</em>','')}
     ${vmHtml(s)}${valuesHtml()}</div></section>`;
     return layout(env,s,{title:'About',path,body});
@@ -491,8 +545,8 @@ async function simplePage(env,s,path){
       env.DB.prepare('SELECT * FROM impact_stats ORDER BY sort').all(),
       env.DB.prepare('SELECT * FROM stories WHERE published=1 ORDER BY created_at DESC').all()]);
     const body = pagehead('Impact','Our Impact','Education, skills and community-led change for orphans, vulnerable children and widows.') + `<section><div class="wrap">
-    ${(stats.results||[]).length?`<div class="stats">${stats.results.map((st,i)=>`<div class="stat rv" style="border-top-color:${ACCENTS[i%4]}"><b>${esc(st.value)}</b><span>${esc(st.label)}</span>${st.description?`<div class="small">${esc(st.description)}</div>`:''}</div>`).join('')}</div>`:`<div class="split"><div class="rv"><div class="eyebrow">Dignity first</div><h2 class="sec">Change starts with <em>care</em></h2><p class="lead">From WESAP skills training for widows to education support for vulnerable children, our work in ${esc(s.service_area)} is community-led and dignity-first.</p><div class="row"><a class="btn" href="/programmes">Explore our programmes ${icon('arrow')}</a><a class="btn alt" href="/donate">Support the work</a></div></div><div class="photoWrap rv"><img class="photo" src="${esc(await imageFor(env,'wesap'))}" alt="WESAP participants together outdoors" loading="lazy" decoding="async"></div></div>`}
-    ${(stories.results||[]).length?`<div style="margin-top:64px">${secHead('Stories','Lives <em>changed</em>','')}</div><div class="grid">${stories.results.map((st,i)=>`<article class="card rv"><div class="accentBar" style="background:${ACCENTS[i%4]}"></div>${st.image?`<div class="thumb"><img src="${esc(st.image)}" alt="" loading="lazy"></div>`:''}<div class="pad"><h3>${esc(st.title)}</h3><p class="mut" style="margin:0">${esc(st.body)}</p>${st.author?`<p class="small" style="margin-top:16px"><strong>${esc(st.author)}</strong>${st.author_role?' · '+esc(st.author_role):''}</p>`:''}</div></article>`).join('')}</div>`:''}
+    ${(stats.results||[]).length?`<div class="stats">${stats.results.map((st,i)=>`<div class="stat rv" style="border-top-color:${ACCENTS[i%4]}"><b>${statValue(st)}</b><span>${esc(st.label)}</span>${st.description?`<div class="small">${esc(st.description)}</div>`:''}</div>`).join('')}</div>`:`<div class="split"><div class="rv"><div class="eyebrow">Dignity first</div><h2 class="sec">Change starts with <em>care</em></h2><p class="lead">From WESAP skills training for widows to education support for vulnerable children, our work in ${esc(s.service_area)} is community-led and dignity-first.</p><div class="row"><a class="btn" href="/programmes">Explore our programmes ${icon('arrow')}</a><a class="btn alt" href="/donate">Support the work</a></div></div><div class="photoWrap rv"><img class="photo" src="${esc(await imageFor(env,'wesap'))}" alt="WESAP participants together outdoors" loading="lazy" decoding="async" width="1080" height="918"></div></div>`}
+    ${(stories.results||[]).length?`<div style="margin-top:64px">${secHead('Stories','Lives <em>changed</em>','')}</div><div class="grid">${stories.results.map((st,i)=>`<article class="card rv"><div class="accentBar" style="background:${ACCENTS[i%4]}"></div>${st.image?`<div class="thumb"><img src="${esc(st.image)}" alt="" loading="lazy" width="800" height="500"></div>`:''}<div class="pad"><h3>${esc(st.title)}</h3><p class="mut" style="margin:0">${esc(st.body)}</p>${st.author?`<p class="small" style="margin-top:16px"><strong>${esc(st.author)}</strong>${st.author_role?' · '+esc(st.author_role):''}</p>`:''}</div></article>`).join('')}</div>`:''}
     </div></section>`;
     return layout(env,s,{title:'Impact',path,body});
   }
@@ -500,14 +554,14 @@ async function simplePage(env,s,path){
     const partners = await env.DB.prepare("SELECT * FROM partners WHERE logo<>'' OR name<>'' ORDER BY slot").all();
     const list = partners.results||[];
     const body = pagehead('Partners','Our Partners','Those who stand with us.') + `<section><div class="wrap">
-    ${list.length?`<div class="grid">${list.map(p=>`<article class="card"><div class="pad" style="text-align:center">${p.logo?`<img src="${esc(p.logo)}" alt="${esc(p.name)}" style="height:84px;object-fit:contain">`:''}<h3>${esc(p.name)}</h3><p class="mut">${esc(p.description)}</p>${p.url?`<a href="${esc(p.url)}" rel="noopener" style="font-weight:800">Visit →</a>`:''}</div></article>`).join('')}</div>`
-    :`<div class="emptyState rv"><img src="/logo-mark.png" alt=""><div class="eyebrow" style="justify-content:center">Partner with Kindline</div><h2 class="sec">Stand with <em>us</em></h2><p class="lead">We partner with companies, churches, and organisations to amplify impact for orphans, vulnerable children and widows. Partner logos will appear here as partnerships are confirmed.</p><div class="row" style="justify-content:center"><a class="btn" href="/contact">Start a conversation ${icon('arrow')}</a><a class="btn alt" href="/programmes">See the work</a></div></div>`}
+    ${list.length?`<div class="grid">${list.map(p=>`<article class="card"><div class="pad" style="text-align:center">${p.logo?`<img src="${esc(p.logo)}" alt="${esc(p.name)}" style="height:84px;object-fit:contain" width="280" height="84">`:''}<h3>${esc(p.name)}</h3><p class="mut">${esc(p.description)}</p>${p.url?`<a href="${esc(p.url)}" rel="noopener" style="font-weight:800">Visit →</a>`:''}</div></article>`).join('')}</div>`
+    :`<div class="emptyState rv"><img src="/logo-mark.png" alt="" width="512" height="512"><div class="eyebrow" style="justify-content:center">Partner with Kindline</div><h2 class="sec">Stand with <em>us</em></h2><p class="lead">We partner with companies, churches, and organisations to amplify impact for orphans, vulnerable children and widows. Partner logos will appear here as partnerships are confirmed.</p><div class="row" style="justify-content:center"><a class="btn" href="/contact">Start a conversation ${icon('arrow')}</a><a class="btn alt" href="/programmes">See the work</a></div></div>`}
     </div></section>`;
     return layout(env,s,{title:'Partners',path,body});
   }
   if(path==='/news'){
     const news = await env.DB.prepare('SELECT * FROM news WHERE published=1 ORDER BY created_at DESC').all();
-    return layout(env,s,{title:'News',path,body:pagehead('News','News & Updates','Activities, events and announcements from the Foundation.')+`<section><div class="wrap"><div class="grid gridNews">${(news.results||[]).map((n,i)=>newsCard(n,i)).join('')||'<div class="emptyState rv"><img src="/logo-mark.png" alt=""><h2 class="sec">No updates yet</h2><p class="lead">News from the Foundation will appear here.</p></div>'}</div></div></section>`});
+    return layout(env,s,{title:'News',path,body:pagehead('News','News & Updates','Activities, events and announcements from the Foundation.')+`<section><div class="wrap"><div class="grid gridNews">${(news.results||[]).map((n,i)=>newsCard(n,i)).join('')||'<div class="emptyState rv"><img src="/logo-mark.png" alt="" width="512" height="512"><h2 class="sec">No updates yet</h2><p class="lead">News from the Foundation will appear here.</p></div>'}</div></div></section>`});
   }
   if(path==='/get-involved' || path==='/volunteer'){
     const vol = path==='/volunteer';
@@ -519,8 +573,8 @@ async function simplePage(env,s,path){
     </div>
     <div class="split" id="apply" style="margin-top:72px;align-items:start"><div class="rv"><div class="eyebrow">Volunteer</div><h2 class="sec">Volunteer <em>application</em></h2>
     <p class="lead">Tell us about yourself and how you would like to help. We will get back to you.</p>
-    <div class="photoWrap" style="margin-top:26px"><img class="photo" src="${esc(about)}" alt="Kindline volunteers" loading="lazy" decoding="async"></div></div>
-    <form method="post" action="/volunteer" class="formCard rv"><h3>Tell us about yourself</h3>
+    <div class="photoWrap" style="margin-top:26px"><img class="photo" src="${esc(about)}" alt="Kindline volunteers" loading="lazy" decoding="async" width="1080" height="918"></div></div>
+    <form method="post" action="/volunteer" class="formCard rv">${honeypot}<h3>Tell us about yourself</h3>
     <div class="field"><label>Full name</label><input name="name" required></div>
     <div class="field"><label>Email</label><input name="email" type="email" required></div>
     <div class="field"><label>Phone</label><input name="phone"></div>
@@ -546,11 +600,11 @@ async function simplePage(env,s,path){
     <div class="k">Branch</div><div class="v">${esc(s.bank_branch)}</div>
     <div class="k">Swift Code</div><div class="v" style="margin-bottom:0">${esc(s.bank_swift)}</div></div>
     </div>
-    <form method="post" action="/donate" class="formCard rv" id="donateForm">
+    <form method="post" action="/donate" class="formCard rv" id="donateForm">${honeypot}
     <h3>Give online <span class="badge demo">DEMO</span></h3>
     <label>Choose an amount (ZMW)</label>
     <div class="presets">${presets.map(a=>`<button type="button" data-amt="${a}">K${a}</button>`).join('')}</div>
-    <div class="field"><label>Amount</label><input name="amount" id="amount" type="number" min="1" step="any" required placeholder="e.g. 50"></div>
+    <div class="field"><label>Amount</label><input name="amount" id="amount" type="number" min="1" max="1000000" step="0.01" required placeholder="e.g. 50"></div>
     <div class="field"><label>Currency</label><select name="currency"><option>ZMW</option><option>USD</option><option>GBP</option><option>EUR</option><option>ZAR</option></select></div>
     <div class="field"><label>Your name</label><input name="name" required></div>
     <div class="field"><label>Email</label><input name="email" type="email" required></div>
@@ -558,10 +612,7 @@ async function simplePage(env,s,path){
     <input type="hidden" name="idempotency" id="idem">
     <button class="btn" type="submit" style="width:100%;justify-content:center">Give (demo)</button>
     <p class="small mut">${esc(s.donate_note)}</p></form></div></section>
-    <script>
-    document.querySelectorAll('.presets button').forEach(b=>b.onclick=()=>{document.getElementById('amount').value=b.dataset.amt;document.querySelectorAll('.presets button').forEach(x=>x.classList.remove('on'));b.classList.add('on')});
-    document.getElementById('idem').value=(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());
-    </script>`;
+`;
     return layout(env,s,{title:'Donate',path,body});
   }
   if(path==='/contact'){
@@ -572,7 +623,7 @@ async function simplePage(env,s,path){
     <div class="contactLine"><span class="disc" style="background:var(--org)">${icon('phone')}</span><span><b>Phone</b><span>${esc(s.contact_phone)}<br>${esc(s.contact_phone2)}</span></span></div>
     <div class="contactLine"><span class="disc" style="background:var(--grn)">${icon('pin')}</span><span><b>Visit</b><span>${esc(s.contact_address)}</span><br><span class="mut" style="font-size:15px;font-weight:500">Service area: ${esc(s.service_area)}</span></span></div>
     <div class="socials"><a href="${esc(s.facebook)}" rel="noopener" style="border-color:var(--line);color:var(--ink)">Facebook</a><a href="${esc(s.linkedin)}" rel="noopener" style="border-color:var(--line);color:var(--ink)">LinkedIn</a><a href="${esc(s.tiktok)}" rel="noopener" style="border-color:var(--line);color:var(--ink)">TikTok</a></div></div>
-    <form method="post" action="/contact" class="formCard rv"><h3>Send a message</h3>
+    <form method="post" action="/contact" class="formCard rv">${honeypot}<h3>Send a message</h3>
     <div class="field"><label>Your name</label><input name="name" required></div>
     <div class="field"><label>Email</label><input name="email" type="email" required></div>
     <div class="field"><label>Subject</label><input name="subject"></div>
@@ -601,7 +652,7 @@ const ADMIN_NAV = [['/admin','Dashboard','grid'],['/admin/content','Site Content
 function adminLayout(s, session, title, body, path='/admin'){
   const nav = ADMIN_NAV.map(([h,l,ic])=>`<a href="${h}"${path===h||(h!=='/admin'&&path.startsWith(h+'/'))?' aria-current="page"':''}>${icon(ic)}${l}</a>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><meta name="theme-color" content="#7e2a5f"><title>${esc(title)} · Kindline Admin</title><link rel="icon" href="/logo-mark.png"><style>${CSS}</style></head><body>
+<meta name="robots" content="noindex"><meta name="theme-color" content="#7e2a5f"><meta name="app-version" content="${VERSION}"><title>${esc(title)} · Kindline Admin</title><link rel="icon" href="/logo-mark.png"><link rel="manifest" href="/manifest.webmanifest"><style>${CSS}</style></head><body>
 <a class="skip" href="#admin-main">Skip to content</a>
 <div class="adminShell"><aside class="adminSide">
 <div class="fbrand"><img src="/logo-mark.png" alt="" width="56" height="56"><span><span class="wm">Kindline Care</span><small>ADMIN CMS</small></span></div>
@@ -612,10 +663,10 @@ function adminLayout(s, session, title, body, path='/admin'){
 ${SCRIPT}</body></html>`;
 }
 const csrfField = (env,session) => `<input type="hidden" name="_csrf" value="${csrfFor(env,session)}">`;
-async function checkCsrf(env, session, form){ return form.get('_csrf') === csrfFor(env,session); }
+async function checkCsrf(env, session, form){ return safeEqual(form.get('_csrf')||'', csrfFor(env,session)); }
 
 async function adminPage(env, s, session, path, url){
-  const msg = url.searchParams.get('msg') ? `<div class="ok" style="margin-bottom:20px">${esc(url.searchParams.get('msg'))}</div>` : '';
+  const msg = url.searchParams.get('msg') ? `<div class="ok" style="margin-bottom:20px" data-toast="${esc(url.searchParams.get('msg'))}" data-toast-once>${esc(url.searchParams.get('msg'))}</div>` : '';
   if(path==='/admin'){
     const counts = {};
     for (const [k,q] of [['programmes','SELECT COUNT(*) n FROM programmes'],['news','SELECT COUNT(*) n FROM news'],['submissions',"SELECT COUNT(*) n FROM submissions WHERE status='new'"],['volunteers',"SELECT COUNT(*) n FROM submissions WHERE type='volunteer'"],['donations','SELECT COUNT(*) n FROM donations'],['subscribers',"SELECT COUNT(*) n FROM subscribers WHERE status='active'"]]){
@@ -627,7 +678,7 @@ async function adminPage(env, s, session, path, url){
     <div class="statGrid">${Object.entries(counts).map(([k,v],i)=>`<div class="stat" style="border-top-color:${ACCENTS[i%4]}"><b>${v}</b><span>${labels[k]||k}</span></div>`).join('')}</div>
     <h2 class="sec" style="font-size:30px">Recent submissions</h2>
     <div class="tableWrap"><div class="tableWrap"><table><tr><th>When</th><th>Type</th><th>Name</th><th>Email</th><th>Status</th></tr>
-    ${(recent.results||[]).map(r=>`<tr><td>${esc(String(r.created_at).slice(0,16))}</td><td>${esc(r.type)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td><span class="badge">${esc(r.status)}</span></td></tr>`).join('')||'<tr><td colspan="5">None yet — new contact and volunteer messages will appear here.</td></tr>'}</table></div>
+    ${(recent.results||[]).map(r=>`<tr><td>${fmtDate(r.created_at)}</td><td>${esc(r.type)}</td><td>${esc(r.name)}</td><td>${esc(r.email)}</td><td><span class="badge">${esc(r.status)}</span></td></tr>`).join('')||'<tr><td colspan="5">None yet — new contact and volunteer messages will appear here.</td></tr>'}</table></div>
     <div class="row"><a class="btn" href="/admin/news/new">Add news ${icon('arrow')}</a><a class="btn blue" href="/">View site</a><a class="btn alt" href="/admin/images">Update photos</a></div>`;
     return adminLayout(s,session,'Dashboard',body,path);
   }
@@ -658,7 +709,7 @@ async function adminPage(env, s, session, path, url){
     <div class="tableWrap"><table><tr><th>Title</th><th>Active</th><th></th><th></th></tr>
     ${(rows.results||[]).map(p=>`<tr><td><strong>${esc(p.title)}</strong><br><span class="mut small">/programmes/${esc(p.slug)}</span></td><td>${p.active?'Yes':'No'}</td>
     <td><a href="/admin/programmes/${p.id}">Edit</a></td>
-    <td><form method="post" action="/admin/programmes/delete" onsubmit="return confirm('Delete this programme?')">${csrfField(env,session)}<input type="hidden" name="id" value="${p.id}"><button style="color:#b00;background:none;border:0;cursor:pointer;font-weight:700">Delete</button></form></td></tr>`).join('')}</table></div>`;
+    <td><form method="post" action="/admin/programmes/delete" data-confirm="Delete this programme?">${csrfField(env,session)}<input type="hidden" name="id" value="${p.id}"><button class="dangerBtn">Delete</button></form></td></tr>`).join('')}</table></div>`;
     return adminLayout(s,session,'Programmes',body,path);
   }
   if(path==='/admin/news' || path.startsWith('/admin/news/')){
@@ -680,7 +731,7 @@ async function adminPage(env, s, session, path, url){
     <div class="tableWrap"><table><tr><th>Title</th><th>Category</th><th>Published</th><th></th><th></th></tr>
     ${(rows.results||[]).map(n=>`<tr><td><strong>${esc(n.title)}</strong><br><span class="mut small">/news/${esc(n.slug)}</span></td><td>${esc(n.category)}</td><td>${n.published?'Yes':'No'}</td>
     <td><a href="/admin/news/${n.id}">Edit</a></td>
-    <td><form method="post" action="/admin/news/delete" onsubmit="return confirm('Delete this post?')">${csrfField(env,session)}<input type="hidden" name="id" value="${n.id}"><button style="color:#b00;background:none;border:0;cursor:pointer;font-weight:700">Delete</button></form></td></tr>`).join('')}</table></div>`;
+    <td><form method="post" action="/admin/news/delete" data-confirm="Delete this post?">${csrfField(env,session)}<input type="hidden" name="id" value="${n.id}"><button class="dangerBtn">Delete</button></form></td></tr>`).join('')}</table></div>`;
     return adminLayout(s,session,'News',body,path);
   }
   if(path==='/admin/partners'){
@@ -688,7 +739,7 @@ async function adminPage(env, s, session, path, url){
     const body = msg + `<p class="mut">Six partner logo slots. Slots without a logo/name stay hidden on the public site.</p>` +
     (rows.results||[]).map(p=>`<form method="post" action="/admin/partners/save" enctype="multipart/form-data" class="formCard" style="padding:26px;margin-bottom:18px">${csrfField(env,session)}
     <input type="hidden" name="slot" value="${p.slot}"><h3 style="margin-top:0">Partner slot ${p.slot}</h3>
-    ${p.logo?`<img src="${esc(p.logo)}" alt="" style="height:64px;object-fit:contain"><label style="font-weight:600"><input type="checkbox" name="remove_logo" value="1" style="width:auto"> Remove logo</label>`:''}
+    ${p.logo?`<img src="${esc(p.logo)}" alt="" style="height:64px;object-fit:contain" width="240" height="64"><label style="font-weight:600"><input type="checkbox" name="remove_logo" value="1" style="width:auto"> Remove logo</label>`:''}
     <div class="field"><label>Name</label><input name="name" value="${esc(p.name)}"></div>
     <div class="field"><label>Description</label><input name="description" value="${esc(p.description)}"></div>
     <div class="field"><label>Website URL</label><input name="url" value="${esc(p.url)}"></div>
@@ -703,7 +754,7 @@ async function adminPage(env, s, session, path, url){
     const body = msg + `<h2>Impact stats</h2><p class="mut">Only add verified figures — nothing is shown publicly until you add it here.</p>
     <div class="tableWrap"><table><tr><th>Value</th><th>Label</th><th>Description</th><th></th></tr>
     ${(stats.results||[]).map(st=>`<tr><td><strong>${esc(st.value)}</strong></td><td>${esc(st.label)}</td><td>${esc(st.description)}</td>
-    <td><form method="post" action="/admin/impact/delete-stat">${csrfField(env,session)}<input type="hidden" name="id" value="${st.id}"><button style="color:#b00;background:none;border:0;cursor:pointer;font-weight:700">Delete</button></form></td></tr>`).join('')}</table>
+    <td><form method="post" action="/admin/impact/delete-stat">${csrfField(env,session)}<input type="hidden" name="id" value="${st.id}"><button class="dangerBtn">Delete</button></form></td></tr>`).join('')}</table>
     <form method="post" action="/admin/impact/add-stat" class="formCard" style="padding:26px;margin:20px 0">${csrfField(env,session)}
     <div class="field"><label>Value (e.g. 300+)</label><input name="value" required></div>
     <div class="field"><label>Label</label><input name="label" required></div>
@@ -712,7 +763,7 @@ async function adminPage(env, s, session, path, url){
     <h2>Impact stories</h2>
     <div class="tableWrap"><table><tr><th>Title</th><th>Author</th><th>Published</th><th></th></tr>
     ${(stories.results||[]).map(st=>`<tr><td>${esc(st.title)}</td><td>${esc(st.author)}</td><td>${st.published?'Yes':'No'}</td>
-    <td><form method="post" action="/admin/impact/delete-story">${csrfField(env,session)}<input type="hidden" name="id" value="${st.id}"><button style="color:#b00;background:none;border:0;cursor:pointer;font-weight:700">Delete</button></form></td></tr>`).join('')}</table>
+    <td><form method="post" action="/admin/impact/delete-story">${csrfField(env,session)}<input type="hidden" name="id" value="${st.id}"><button class="dangerBtn">Delete</button></form></td></tr>`).join('')}</table>
     <form method="post" action="/admin/impact/add-story" class="formCard" style="padding:26px;margin-top:20px">${csrfField(env,session)}
     <div class="field"><label>Title</label><input name="title" required></div>
     <div class="field"><label>Story</label><textarea name="body" rows="5"></textarea></div>
@@ -728,7 +779,7 @@ async function adminPage(env, s, session, path, url){
     const body = msg + `<p class="mut">Upload a photo per slot, or remove it to fall back to the default. Uploads are stored in Cloudflare R2.</p>` +
     IMAGE_SLOTS.map(([slot,label,def])=>`<form method="post" action="/admin/images/save" enctype="multipart/form-data" class="formCard" style="padding:26px;margin-bottom:18px">${csrfField(env,session)}
     <input type="hidden" name="slot" value="${slot}"><h3 style="margin-top:0">${esc(label)}</h3>
-    <img src="${esc(map[slot]||def)}" alt="${esc(label)}" style="max-width:340px;width:100%;border-radius:14px">
+    <img src="${esc(map[slot]||def)}" alt="${esc(label)}" style="max-width:340px;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px" width="680" height="510">
     <p class="small mut">${map[slot]?'Custom photo uploaded.':'Using default photo.'}</p>
     <div class="field"><label>Upload new photo</label><input type="file" name="photo" accept="image/*"></div>
     ${map[slot]?`<label style="font-weight:600"><input type="checkbox" name="remove" value="1" style="width:auto"> Remove photo (use default)</label><br>`:''}
@@ -738,7 +789,7 @@ async function adminPage(env, s, session, path, url){
   if(path==='/admin/submissions'){
     const rows = await env.DB.prepare('SELECT * FROM submissions ORDER BY created_at DESC LIMIT 200').all();
     const body = msg + `<div class="tableWrap"><table><tr><th>When</th><th>Type</th><th>Name / Email / Phone</th><th>Message</th><th>Status</th><th></th></tr>
-    ${(rows.results||[]).map(r=>`<tr><td>${esc(String(r.created_at).slice(0,16))}</td><td>${esc(r.type)}</td>
+    ${(rows.results||[]).map(r=>`<tr><td>${fmtDate(r.created_at)}</td><td>${esc(r.type)}</td>
     <td><strong>${esc(r.name)}</strong><br>${esc(r.email)}<br>${esc(r.phone)}<br><span class="mut small">${esc(r.extra)}</span></td>
     <td>${r.subject?`<strong>${esc(r.subject)}</strong><br>`:''}${esc(r.message)}</td><td>${esc(r.status)}</td>
     <td><form method="post" action="/admin/submissions/status">${csrfField(env,session)}<input type="hidden" name="id" value="${r.id}">
@@ -750,7 +801,7 @@ async function adminPage(env, s, session, path, url){
     const rows = await env.DB.prepare('SELECT * FROM donations ORDER BY created_at DESC LIMIT 200').all();
     const body = msg + `<p class="mut">Demo donations are labelled and excluded from real totals. Live giving starts once Lenco keys are set as Worker secrets.</p>
     <div class="tableWrap"><table><tr><th>When</th><th>Reference</th><th>Donor</th><th>Amount</th><th>Status</th></tr>
-    ${(rows.results||[]).map(d=>`<tr><td>${esc(String(d.created_at).slice(0,16))}</td><td>${esc(d.reference)}</td>
+    ${(rows.results||[]).map(d=>`<tr><td>${fmtDate(d.created_at)}</td><td>${esc(d.reference)}</td>
     <td><strong>${esc(d.donor_name)}</strong><br>${esc(d.donor_email)}<br>${esc(d.donor_phone)}</td>
     <td>${esc(d.currency)} ${esc(d.amount)}</td><td><span class="badge ${d.status==='demo'?'demo':''}">${esc(d.status)}</span></td></tr>`).join('')||'<tr><td colspan="5">None yet.</td></tr>'}</table></div>`;
     return adminLayout(s,session,'Donations',body,path);
@@ -758,15 +809,15 @@ async function adminPage(env, s, session, path, url){
   if(path==='/admin/subscribers'){
     const rows = await env.DB.prepare('SELECT * FROM subscribers ORDER BY created_at DESC LIMIT 500').all();
     const body = msg + `<div class="tableWrap"><table><tr><th>Email</th><th>Name</th><th>Status</th><th>Since</th><th></th></tr>
-    ${(rows.results||[]).map(r=>`<tr><td>${esc(r.email)}</td><td>${esc(r.name)}</td><td>${esc(r.status)}</td><td>${esc(String(r.created_at).slice(0,10))}</td>
-    <td><form method="post" action="/admin/subscribers/toggle">${csrfField(env,session)}<input type="hidden" name="id" value="${r.id}"><button style="background:none;border:0;cursor:pointer;font-weight:700;color:var(--blu)">${r.status==='active'?'Unsubscribe':'Reactivate'}</button></form></td></tr>`).join('')||'<tr><td colspan="5">None yet.</td></tr>'}</table></div>`;
+    ${(rows.results||[]).map(r=>`<tr><td>${esc(r.email)}</td><td>${esc(r.name)}</td><td>${esc(r.status)}</td><td>${fmtDate(r.created_at)}</td>
+    <td><form method="post" action="/admin/subscribers/toggle">${csrfField(env,session)}<input type="hidden" name="id" value="${r.id}"><button class="linkBtn">${r.status==='active'?'Unsubscribe':'Reactivate'}</button></form></td></tr>`).join('')||'<tr><td colspan="5">None yet.</td></tr>'}</table></div>`;
     return adminLayout(s,session,'Newsletter Subscribers',body,path);
   }
   if(path==='/admin/users'){
     const rows = await env.DB.prepare('SELECT id,email,name,role,created_at FROM admins ORDER BY id').all();
     const body = msg + `<div class="tableWrap"><table><tr><th>Email</th><th>Name</th><th>Role</th><th>Since</th><th></th></tr>
-    ${(rows.results||[]).map(r=>`<tr><td>${esc(r.email)}</td><td>${esc(r.name)}</td><td>${esc(r.role)}</td><td>${esc(String(r.created_at).slice(0,10))}</td>
-    <td>${r.email!==session.email?`<form method="post" action="/admin/users/delete" onsubmit="return confirm('Remove this admin?')">${csrfField(env,session)}<input type="hidden" name="id" value="${r.id}"><button style="color:#b00;background:none;border:0;cursor:pointer;font-weight:700">Remove</button></form>`:''}</td></tr>`).join('')}</table>
+    ${(rows.results||[]).map(r=>`<tr><td>${esc(r.email)}</td><td>${esc(r.name)}</td><td>${esc(r.role)}</td><td>${fmtDate(r.created_at)}</td>
+    <td>${r.email!==session.email?`<form method="post" action="/admin/users/delete" data-confirm="Remove this admin?">${csrfField(env,session)}<input type="hidden" name="id" value="${r.id}"><button class="dangerBtn">Remove</button></form>`:''}</td></tr>`).join('')}</table>
     <form method="post" action="/admin/users/add" class="formCard" style="padding:26px;margin-top:24px">${csrfField(env,session)}
     <h3 style="margin-top:0">Add administrator</h3>
     <div class="field"><label>Email</label><input name="email" type="email" required></div>
@@ -785,119 +836,184 @@ async function adminPage(env, s, session, path, url){
 
 async function uploadImage(env, file, prefix){
   if(!file || typeof file === 'string' || !file.size) return null;
-  if(file.size > 8*1024*1024) throw new Error('Image too large (max 8MB)');
+  if(file.size > 8*1024*1024){ const e=new Error('Image too large (max 8MB)'); e.user=true; throw e; }
   const buf = new Uint8Array(await file.arrayBuffer());
-  const isPng = buf[0]===0x89 && buf[1]===0x50;
-  const isJpg = buf[0]===0xff && buf[1]===0xd8;
-  const isWebp = buf[0]===0x52 && buf[8]===0x57;
-  const isGif = buf[0]===0x47 && buf[1]===0x49;
-  if(!isPng && !isJpg && !isWebp && !isGif) throw new Error('Only PNG, JPEG, WebP or GIF images are allowed');
+  const ascii = (a,b) => String.fromCharCode(...buf.slice(a,b));
+  const isPng = buf.length>8 && buf[0]===0x89 && ascii(1,4)==='PNG' && buf[4]===0x0d && buf[5]===0x0a && buf[6]===0x1a && buf[7]===0x0a;
+  const isJpg = buf.length>3 && buf[0]===0xff && buf[1]===0xd8 && buf[2]===0xff;
+  const isWebp = buf.length>12 && ascii(0,4)==='RIFF' && ascii(8,12)==='WEBP';
+  const isGif = buf.length>6 && (ascii(0,6)==='GIF87a' || ascii(0,6)==='GIF89a');
+  if(!isPng && !isJpg && !isWebp && !isGif){ const e=new Error('Only PNG, JPEG, WebP or GIF images are allowed'); e.user=true; throw e; }
   const ext = isPng?'png':isJpg?'jpg':isWebp?'webp':'gif';
-  const key = `${prefix}/${Date.now()}-${Math.random().toString(36).slice(2,8)}.${ext}`;
-  await env.UPLOADS.put(key, buf, {httpMetadata:{contentType:file.type||'image/'+ext}});
+  const contentType = isPng?'image/png':isJpg?'image/jpeg':isWebp?'image/webp':'image/gif'; // sniffed, never file.type
+  const key = `${prefix}/${Date.now()}-${randomBytes(8).toString('hex')}.${ext}`;
+  await env.UPLOADS.put(key, buf, {httpMetadata:{contentType}});
   return '/uploads/'+key;
 }
 
+const SEC_HEADERS = {
+  'x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'strict-origin-when-cross-origin',
+  'strict-transport-security':'max-age=31536000; includeSubDomains',
+  'permissions-policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'content-security-policy':"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'",
+};
 const html = (body, status=200, extra={}) => new Response(body, {status, headers:{
-  'content-type':'text/html; charset=utf-8',
-  'x-content-type-options':'nosniff','x-frame-options':'SAMEORIGIN','referrer-policy':'strict-origin-when-cross-origin',
-  'content-security-policy':"default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'self'",
-  ...extra}});
-const redirect = to => new Response(null,{status:303,headers:{location:to}});
-const json = (obj,status=200) => new Response(JSON.stringify(obj),{status,headers:{'content-type':'application/json','x-content-type-options':'nosniff'}});
+  'content-type':'text/html; charset=utf-8','cache-control':'no-store', ...SEC_HEADERS, ...extra}});
+const redirect = (to, extra={}) => new Response(null,{status:303,headers:{location:to,'cache-control':'no-store',...SEC_HEADERS,...extra}});
+const json = (obj,status=200,extra={}) => new Response(JSON.stringify(obj),{status,headers:{'content-type':'application/json','cache-control':'no-store',...SEC_HEADERS,...extra}});
+function alertError(env, ctx, path, e){
+  console.error('kindline error', path, e && e.stack || e);
+  if (env.ALERT_WEBHOOK_URL && ctx && ctx.waitUntil){
+    ctx.waitUntil(fetch(env.ALERT_WEBHOOK_URL,{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({service:'kindline',version:VERSION,path,error:String(e&&e.message||e).slice(0,500),at:now()}),
+      signal:AbortSignal.timeout(3000)}).catch(()=>{}));
+  }
+}
+const tooMany = (retry, asJson=false) => asJson
+  ? json({ok:false,error:'too many requests'},429,{'retry-after':String(retry)})
+  : html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Too many requests | Kindline Care Foundation</title><style>${CSS}</style></head><body><main class="wrap" style="padding:72px 24px"><h1 class="sec">Too many requests</h1><p class="lead">Please wait a moment and try again.</p><p><a class="btn" href="/">Back home</a></p></main></body></html>`,429,{'retry-after':String(retry)});
 
 export default {
-  async fetch(req, env){
+  async fetch(req, env, ctx){
     const url = new URL(req.url);
     const path = url.pathname.replace(/\/+$/,'') || '/';
     try{
-      await ensureSeed(env);
-      const s = await settings(env);
-
-      if(path==='/api/health') return json({ok:true,version:VERSION,env:env.APP_ENV||'production',donations:env.LENCO_SECRET_KEY?'live':'demo'});
-      if(path==='/robots.txt') return new Response('User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: https://kindlinecare.org/sitemap.xml\n',{headers:{'content-type':'text/plain'}});
+      // Fast paths: no seed/settings work where it is not needed.
+      if(path==='/api/health' || path==='/status'){
+        let dbOk = true;
+        try{ await env.DB.prepare('SELECT 1 AS ok').first(); }catch{ dbOk = false; }
+        if(path==='/api/health') return json({ok:dbOk,version:VERSION,env:env.APP_ENV||'production',donations:env.LENCO_SECRET_KEY?'live':'demo',db:dbOk?'ok':'error'}, dbOk?200:503);
+        const body = pagehead('Status','Site status','Live health of kindlinecare.org.') + `<section><div class="wrap" style="max-width:760px">
+        <div class="${dbOk?'ok':'notice'}">${successTick}<p style="text-align:center;margin:8px 0 0"><strong>${dbOk?'All systems operational':'Database check failed'}</strong></p></div>
+        <div class="tableWrap" style="margin-top:26px"><table>
+        <tr><th>Version</th><td>${VERSION}</td></tr>
+        <tr><th>Environment</th><td>${esc(env.APP_ENV||'production')}</td></tr>
+        <tr><th>Database</th><td>${dbOk?'OK':'Unavailable'}</td></tr>
+        <tr><th>Online donations</th><td>${env.LENCO_SECRET_KEY?'Live':'Demo mode (bank transfer live)'}</td></tr>
+        <tr><th>Checked</th><td>${fmtDate(now())}</td></tr>
+        </table></div><p><a class="btn" href="/">Back home</a></p></div></section>`;
+        return html(layout(env,{...SEED_SETTINGS},{title:'Status',path,body,noindex:true}), dbOk?200:503);
+      }
+      if(path==='/robots.txt') return new Response('User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: https://kindlinecare.org/sitemap.xml\n',{headers:{'content-type':'text/plain','cache-control':'public, max-age=86400, stale-while-revalidate=604800',...SEC_HEADERS}});
       if(path==='/sitemap.xml'){
         const [progs,news] = await Promise.all([
           env.DB.prepare('SELECT slug FROM programmes WHERE active=1').all(),
           env.DB.prepare('SELECT slug FROM news WHERE published=1').all()]);
-        const urls = ['/','/about','/programmes','/impact','/partners','/news','/get-involved','/volunteer','/donate','/contact','/privacy','/terms',
+        const urls = ['/','/about','/programmes','/impact','/partners','/news','/get-involved','/volunteer','/donate','/contact','/privacy','/terms','/status',
           ...(progs.results||[]).map(p=>'/programmes/'+p.slug), ...(news.results||[]).map(n=>'/news/'+n.slug)];
         return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(u=>`<url><loc>https://kindlinecare.org${u}</loc></url>`).join('')}</urlset>`,
-          {headers:{'content-type':'application/xml'}});
+          {headers:{'content-type':'application/xml','cache-control':'public, max-age=300, stale-while-revalidate=3600',...SEC_HEADERS}});
+      }
+      if(req.method==='GET' && !path.startsWith('/uploads/') && /\.(?:css|js|png|jpe?g|webp|gif|svg|ico|woff2?|webmanifest|txt)$/i.test(path)){
+        const asset = await env.ASSETS.fetch(req);
+        if(asset.status===404) return new Response('Not found',{status:404,headers:{'cache-control':'no-store',...SEC_HEADERS}});
+        const headers = new Headers(asset.headers);
+        for (const [k,v] of Object.entries(SEC_HEADERS)) headers.set(k,v);
+        if(path==='/manifest.webmanifest') headers.set('content-type','application/manifest+json');
+        if(path==='/sw.js') headers.set('cache-control','no-cache');
+        else if(url.searchParams.has('v')) headers.set('cache-control','public, max-age=31536000, immutable');
+        else headers.set('cache-control','public, max-age=86400, stale-while-revalidate=604800');
+        return new Response(asset.body,{status:asset.status,headers});
       }
       if(path.startsWith('/uploads/')){
         const obj = await env.UPLOADS.get(path.slice('/uploads/'.length));
-        if(!obj) return new Response('Not found',{status:404});
-        return new Response(obj.body,{headers:{'content-type':obj.httpMetadata?.contentType||'application/octet-stream','cache-control':'public, max-age=31536000, immutable','x-content-type-options':'nosniff'}});
+        if(!obj) return new Response('Not found',{status:404,headers:{'cache-control':'no-store',...SEC_HEADERS}});
+        return new Response(obj.body,{headers:{'content-type':obj.httpMetadata?.contentType||'application/octet-stream','cache-control':'public, max-age=31536000, immutable',...SEC_HEADERS,'content-security-policy':"default-src 'none'; sandbox"}});
       }
       // Lenco webhook: HMAC verified, idempotent by reference
       if(path==='/webhooks/lenco' && req.method==='POST'){
+        const retry = rateLimit(req,'webhook',120,60000);
+        if(retry) return tooMany(retry,true);
         const raw = await req.text();
         if(!env.LENCO_WEBHOOK_SECRET) return json({ok:false,error:'webhook not configured'},501);
         const sig = req.headers.get('x-lenco-signature') || '';
         const expect = createHmac('sha256', env.LENCO_WEBHOOK_SECRET).update(raw).digest('hex');
-        const a=Buffer.from(sig), b=Buffer.from(expect);
-        if(a.length!==b.length || !timingSafeEqual(a,b)) return json({ok:false,error:'bad signature'},401);
+        if(!safeEqual(sig, expect)) return json({ok:false,error:'bad signature'},401);
         let data={}; try{ data=JSON.parse(raw); }catch{ return json({ok:false},400); }
         const ref = data.reference || data.data?.reference;
-        const status = String(data.status || data.data?.status || '').toLowerCase();
-        if(ref) await env.DB.prepare('UPDATE donations SET status=? WHERE reference=?').bind(status==='successful'||status==='success'?'successful':status||'pending', ref).run();
+        const rawStatus = String(data.status || data.data?.status || '').toLowerCase();
+        const KNOWN = {successful:'successful',success:'successful',failed:'failed',failure:'failed',pending:'pending',processing:'pending',cancelled:'cancelled',canceled:'cancelled',reversed:'reversed'};
+        if(!ref || !KNOWN[rawStatus]) return json({ok:true,ignored:true});
+        await env.DB.prepare('UPDATE donations SET status=? WHERE reference=?').bind(KNOWN[rawStatus], ref).run();
         return json({ok:true});
       }
 
+      await ensureSeed(env);
+      const s = await settings(env);
+
       if(req.method==='POST' && ['/contact','/volunteer','/subscribe','/donate'].includes(path)){
+        if(!originOk(req)) return html(layout(env,s,{title:'Blocked',path,body:pagehead('Security','Request blocked','Cross-site form submissions are not accepted.')}),403);
+        const bucket = path==='/subscribe' ? 'subscribe' : path==='/donate' ? 'donate' : 'forms';
+        const retry = rateLimit(req,bucket,10,60000);
+        if(retry) return tooMany(retry);
         const form = await req.formData();
         const g = k => String(form.get(k)||'').trim().slice(0,4000);
+        const bot = !!g('website'); // honeypot: pretend success, insert nothing
         if(path==='/subscribe'){
           const email = g('email').toLowerCase();
-          if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return html(layout(env,s,{title:'Subscribe',path,body:pagehead('Newsletter','Please check your email','That email address does not look valid.')}),400);
-          await env.DB.prepare("INSERT INTO subscribers(email,status) VALUES(?,'active') ON CONFLICT(email) DO UPDATE SET status='active'").bind(email).run();
-          return html(layout(env,s,{title:'Subscribed',path,body:pagehead('Newsletter','You are subscribed','Thank you — updates from Kindline Care Foundation will land in your inbox.')+`<section><div class="wrap"><a class="btn" href="/">Back home</a></div></section>`}));
+          if(!bot && !EMAIL_RE.test(email)) return html(layout(env,s,{title:'Subscribe',path,body:pagehead('Newsletter','Please check your email','That email address does not look valid.')}),400);
+          if(!bot) await env.DB.prepare("INSERT INTO subscribers(email,status) VALUES(?,'active') ON CONFLICT(email) DO UPDATE SET status='active'").bind(email).run();
+          return html(layout(env,s,{title:'Subscribed',path,body:pagehead('Newsletter','You are subscribed','Thank you — updates from Kindline Care Foundation will land in your inbox.')+`<section><div class="wrap" data-clear-form="/subscribe" data-toast="You are subscribed — thank you.">${successTick}<p style="text-align:center"><a class="btn" href="/">Back home</a></p></div></section>`}));
         }
         if(path==='/donate'){
-          const amount = Number(g('amount'));
-          if(!amount || amount<=0 || !g('name') || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(g('email')))
-            return html(layout(env,s,{title:'Donate',path,body:pagehead('Donate','Please check the form','A name, valid email and amount above zero are required.')}),400);
+          const amount = Math.round(Number(g('amount'))*100)/100;
+          const currency = (g('currency')||'ZMW').toUpperCase();
+          const email = g('email').toLowerCase();
+          if(!bot && (!isFinite(amount) || amount<=0 || amount>1000000 || !['ZMW','USD','GBP','EUR','ZAR'].includes(currency) || !g('name') || !EMAIL_RE.test(email)))
+            return html(layout(env,s,{title:'Donate',path,body:pagehead('Donate','Please check the form','A name, valid email, supported currency and an amount above zero (maximum 1,000,000) are required.')}),400);
           const idem = g('idempotency') || null;
-          const existing = idem ? await env.DB.prepare('SELECT reference FROM donations WHERE idempotency_key=?').bind(idem).first() : null;
-          const reference = existing?.reference || 'KC-'+Date.now().toString(36).toUpperCase()+'-'+Math.random().toString(36).slice(2,6).toUpperCase();
-          if(!existing) await env.DB.prepare('INSERT INTO donations(reference,donor_name,donor_email,donor_phone,amount,currency,status,gateway,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?)')
-            .bind(reference,g('name'),g('email'),g('phone'),amount,g('currency')||'ZMW', env.LENCO_SECRET_KEY?'pending':'demo', env.LENCO_SECRET_KEY?'lenco':'demo', idem).run();
+          if(!bot && idem && !/^[A-Za-z0-9._-]{8,128}$/.test(idem))
+            return html(layout(env,s,{title:'Donate',path,body:pagehead('Donate','Please check the form','Invalid submission reference — please reload the Donate page and try again.')}),400);
+          const existing = (!bot && idem) ? await env.DB.prepare('SELECT reference,amount,currency,donor_email FROM donations WHERE idempotency_key=?').bind(idem).first() : null;
+          if(existing && (Math.round(Number(existing.amount)*100)/100 !== amount || String(existing.currency).toUpperCase() !== currency || String(existing.donor_email).toLowerCase() !== email))
+            return html(layout(env,s,{title:'Donate',path,body:pagehead('Donate','Duplicate submission','This submission reference was already used with different details. Please reload the Donate page to make a new gift.')}),409);
+          const reference = existing?.reference || 'KC-'+Date.now().toString(36).toUpperCase()+'-'+randomBytes(4).toString('hex').toUpperCase();
+          if(!bot && !existing) await env.DB.prepare('INSERT INTO donations(reference,donor_name,donor_email,donor_phone,amount,currency,status,gateway,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?)')
+            .bind(reference,g('name'),email,g('phone'),amount,currency, env.LENCO_SECRET_KEY?'pending':'demo', env.LENCO_SECRET_KEY?'lenco':'demo', idem).run();
           const demo = !env.LENCO_SECRET_KEY;
-          return html(layout(env,s,{title:'Thank you',path,body:pagehead('Donate','Thank you for your care',demo?'Your demo pledge was recorded — no money moved. To give today, please use the bank transfer details on the Donate page.':'Your donation was recorded as pending confirmation.')+`<section><div class="wrap"><div class="ok">Reference: <strong>${esc(reference)}</strong> · ${esc(g('currency')||'ZMW')} ${esc(amount)} ${demo?'<span class="badge demo">DEMO</span>':''}</div><p style="margin-top:20px"><a class="btn" href="/donate">Back to Donate</a></p></div></section>`}));
+          return html(layout(env,s,{title:'Thank you',path,body:pagehead('Donate','Thank you for your care',demo?'Your demo pledge was recorded — no money moved. To give today, please use the bank transfer details on the Donate page.':'Your donation was recorded as pending confirmation.')+`<section><div class="wrap" data-clear-form="/donate" data-toast="Thank you for your care.">${successTick}<div class="ok">Reference: <strong>${esc(reference)}</strong> · ${esc(currency)} ${esc(amount.toFixed(2))} ${demo?'<span class="badge demo">DEMO</span>':''}</div><p style="margin-top:20px"><a class="btn" href="/donate">Back to Donate</a></p></div></section>`}));
         }
         const type = path==='/volunteer' ? 'volunteer' : 'contact';
-        if(!g('name') || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(g('email')))
+        if(!bot && (!g('name') || !EMAIL_RE.test(g('email'))))
           return html(layout(env,s,{title:'Contact',path,body:pagehead('Contact','Please check the form','A name and valid email are required.')}),400);
-        const extra = type==='volunteer' ? [g('location')&&'Location: '+g('location'), g('skills')&&'Skills: '+g('skills'), g('availability')&&'Availability: '+g('availability')].filter(Boolean).join(' · ') : '';
-        await env.DB.prepare('INSERT INTO submissions(type,name,email,phone,subject,message,extra) VALUES(?,?,?,?,?,?,?)')
-          .bind(type,g('name'),g('email'),g('phone'),g('subject'),g('message'),extra).run();
-        return html(layout(env,s,{title:'Thank you',path,body:pagehead(type==='volunteer'?'Volunteer':'Contact','Thank you — message received','We will get back to you soon.')+`<section><div class="wrap"><a class="btn" href="/">Back home</a></div></section>`}));
+        if(!bot){
+          const extra = type==='volunteer' ? [g('location')&&'Location: '+g('location'), g('skills')&&'Skills: '+g('skills'), g('availability')&&'Availability: '+g('availability')].filter(Boolean).join(' · ') : '';
+          await env.DB.prepare('INSERT INTO submissions(type,name,email,phone,subject,message,extra) VALUES(?,?,?,?,?,?,?)')
+            .bind(type,g('name'),g('email'),g('phone'),g('subject'),g('message'),extra).run();
+        }
+        return html(layout(env,s,{title:'Thank you',path,body:pagehead(type==='volunteer'?'Volunteer':'Contact','Thank you — message received','We will get back to you soon.')+`<section><div class="wrap" data-clear-form="${path}" data-toast="Thank you — message received.">${successTick}<p style="text-align:center"><a class="btn" href="/">Back home</a></p></div></section>`}));
       }
 
       // Admin auth
       if(path==='/admin/login'){
         if(req.method==='POST'){
+          if(!originOk(req)) return html(loginPage(s,'','Request blocked.'),403);
+          const retry = rateLimit(req,'login',10,15*60000);
+          if(retry) return tooMany(retry);
           const form = await req.formData();
           const email = String(form.get('email')||'').trim().toLowerCase();
           const admin = await env.DB.prepare('SELECT * FROM admins WHERE email=?').bind(email).first();
-          if(admin && verifyPassword(String(form.get('password')||''), admin.password_hash)){
-            return new Response(null,{status:303,headers:{location:'/admin','set-cookie':`kc_session=${encodeURIComponent(makeSession(env,email))}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=43200`}});
+          const passwordOk = verifyPassword(String(form.get('password')||''), admin ? admin.password_hash : DUMMY_HASH);
+          if(admin && passwordOk){
+            return redirect('/admin',{'set-cookie':`kc_session=${encodeURIComponent(makeSession(env,email,admin.password_hash))}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=43200`});
           }
           return html(loginPage(s,email,'Incorrect email or password.'),401);
         }
         return html(loginPage(s,''));
       }
       if(path.startsWith('/admin')){
+        if(path==='/admin/logout' && req.method==='POST')
+          return redirect('/',{'set-cookie':'kc_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'});
         const session = readSession(env, req);
         if(!session) return redirect('/admin/login');
-        if(path==='/admin/logout' && req.method==='POST')
-          return new Response(null,{status:303,headers:{location:'/','set-cookie':'kc_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'}});
+        const sessionAdmin = await env.DB.prepare('SELECT email,password_hash FROM admins WHERE email=?').bind(session.email).first();
+        if(!sessionAdmin || !session.pv || !safeEqual(session.pv, pvOf(sessionAdmin.password_hash)))
+          return redirect('/admin/login',{'set-cookie':'kc_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'});
         if(path==='/admin/export' && req.method==='GET'){
           const tables=['settings','programmes','news','partners','impact_stats','stories','submissions','subscribers','donations','images'];
           const out={exported_at:now(),version:VERSION};
           for(const t of tables){ const r=await env.DB.prepare(`SELECT * FROM ${t}`).all(); out[t]=r.results; }
-          return new Response(JSON.stringify(out,null,2),{headers:{'content-type':'application/json','content-disposition':'attachment; filename="kindline-export.json"'}});
+          return new Response(JSON.stringify(out,null,2),{headers:{'content-type':'application/json','cache-control':'no-store','content-disposition':'attachment; filename="kindline-export.json"',...SEC_HEADERS}});
         }
         if(req.method==='POST'){
           const form = await req.formData();
@@ -907,7 +1023,7 @@ export default {
           try{
             if(path==='/admin/content'){
               const stmts=Object.keys(SEED_SETTINGS).map(k=>env.DB.prepare('INSERT INTO settings(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').bind(k,g(k)));
-              await env.DB.batch(stmts); return done('/admin/content','Content saved.');
+              await env.DB.batch(stmts); settingsCache = null; return done('/admin/content','Content saved.');
             }
             if(path==='/admin/programmes/save'){
               const id=g('id'), slug=slugify(g('title'));
@@ -954,17 +1070,28 @@ export default {
               return done('/admin/subscribers','Subscriber updated.');
             }
             if(path==='/admin/users/add'){
+              if(!EMAIL_RE.test(g('email').toLowerCase()) || g('password').length < 10)
+                return done('/admin/users','Admin not added: a valid email and a password of at least 10 characters are required.');
               await env.DB.prepare('INSERT INTO admins(email,name,password_hash) VALUES(?,?,?)').bind(g('email').toLowerCase(),g('name'),hashPassword(g('password'))).run();
               return done('/admin/users','Admin added.');
             }
             if(path==='/admin/users/delete'){ await env.DB.prepare('DELETE FROM admins WHERE id=? AND email<>?').bind(g('id'),session.email).run(); return done('/admin/users','Admin removed.'); }
             if(path==='/admin/users/password'){
+              const retry = rateLimit(req,'password-change',5,15*60000);
+              if(retry) return tooMany(retry);
+              if(g('password').length < 10) return done('/admin/users','New password must be at least 10 characters.');
               const admin=await env.DB.prepare('SELECT * FROM admins WHERE email=?').bind(session.email).first();
               if(!admin || !verifyPassword(g('current'),admin.password_hash)) return done('/admin/users','Current password incorrect.');
-              await env.DB.prepare('UPDATE admins SET password_hash=? WHERE email=?').bind(hashPassword(g('password')),session.email).run();
-              return done('/admin/users','Password changed.');
+              const newHash = hashPassword(g('password'));
+              await env.DB.prepare('UPDATE admins SET password_hash=? WHERE email=?').bind(newHash,session.email).run();
+              // Fresh cookie for this browser; every other session is revoked by the pv change.
+              return redirect('/admin/users?msg='+encodeURIComponent('Password changed.'),{'set-cookie':`kc_session=${encodeURIComponent(makeSession(env,session.email,newHash))}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=43200`});
             }
-          }catch(e){ return html(adminLayout(s,session,'Error',`<div class="notice">${esc(e.message||e)}</div><p><a href="/admin">Back to dashboard</a></p>`),400); }
+          }catch(e){
+            if(e && e.user) return html(adminLayout(s,session,'Please check',`<div class="notice">${esc(e.message)}</div><p><a href="/admin">Back to dashboard</a></p>`),400);
+            alertError(env,ctx,path,e);
+            return html(adminLayout(s,session,'Something went wrong','<div class="notice">The change could not be saved. Please try again.</div><p><a href="/admin">Back to dashboard</a></p>'),500);
+          }
           return html('Not found',404);
         }
         const page = await adminPage(env,s,session,path,url);
@@ -976,37 +1103,45 @@ export default {
       const progMatch = path.match(/^\/programmes\/([a-z0-9-]+)$/);
       if(progMatch){
         const p = await env.DB.prepare('SELECT * FROM programmes WHERE slug=? AND active=1').bind(progMatch[1]).first();
-        if(p) return html(layout(env,s,{title:p.title,desc:p.summary,path,body:pagehead(p.subtitle,p.title,p.summary)+`<section><div class="wrap">${p.image?`<div class="detailHero rv"><img src="${esc(p.image)}" alt="${esc(p.title)}" decoding="async"></div>`:''}<div style="max-width:820px"><div class="prose rv">${paras(p.body)}</div><div class="row"><a class="btn" href="/donate">Support this work ${icon('heart')}</a><a class="btn alt" href="/volunteer">Volunteer</a><a class="btn alt" href="/programmes">All programmes</a></div></div></div></section>`}));
+        if(p) return html(layout(env,s,{title:p.title,desc:p.summary,path,body:pagehead(p.subtitle,p.title,p.summary)+`<section><div class="wrap">${p.image?`<div class="detailHero rv"><img src="${esc(p.image)}" alt="${esc(p.title)}" decoding="async" width="1600" height="750"></div>`:''}<div style="max-width:820px"><div class="prose rv">${paras(p.body)}</div><div class="row"><a class="btn" href="/donate">Support this work ${icon('heart')}</a><a class="btn alt" href="/volunteer">Volunteer</a><a class="btn alt" href="/programmes">All programmes</a></div></div></div></section>`}));
       }
       const newsMatch = path.match(/^\/news\/([a-z0-9-]+)$/);
       if(newsMatch){
         const n = await env.DB.prepare('SELECT * FROM news WHERE slug=? AND published=1').bind(newsMatch[1]).first();
-        if(n) return html(layout(env,s,{title:n.title,desc:n.excerpt,path,body:pagehead(n.category,n.title,n.excerpt)+`<section><div class="wrap" style="max-width:900px">${n.image?`<div class="detailHero rv"><img src="${esc(n.image)}" alt="${esc(n.title)}" decoding="async"></div>`:''}<div class="prose rv">${paras(n.body)}</div><p class="mut small" style="font-weight:700;letter-spacing:.06em;text-transform:uppercase">${esc(String(n.created_at).slice(0,10))}</p><div class="row"><a class="btn alt" href="/news">All news ${icon('arrow')}</a></div></div></section>`}));
+        if(n) return html(layout(env,s,{title:n.title,desc:n.excerpt,path,body:pagehead(n.category,n.title,n.excerpt)+`<section><div class="wrap" style="max-width:900px">${n.image?`<div class="detailHero rv"><img src="${esc(n.image)}" alt="${esc(n.title)}" decoding="async" width="1600" height="750"></div>`:''}<div class="prose rv">${paras(n.body)}</div><p class="mut small" style="font-weight:700;letter-spacing:.06em;text-transform:uppercase">${fmtDate(n.created_at)}</p><div class="row"><a class="btn alt" href="/news">All news ${icon('arrow')}</a></div></div></section>`}));
       }
       const page = await simplePage(env,s,path);
       if(page) return html(page);
-      // static assets
-      const asset = await env.ASSETS.fetch(req);
-      if(asset.status!==404) return asset;
       return html(layout(env,s,{title:'Not Found',path,body:pagehead('404','Page not found','The page you are looking for does not exist.')+`<section><div class="wrap"><a class="btn" href="/">Back home</a></div></section>`}),404);
     }catch(e){
-      return html(`<h1>Something went wrong</h1><p>${esc(e.message||e)}</p>`,500);
+      alertError(env,ctx,path,e);
+      return html(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Something went wrong | Kindline Care Foundation</title><style>${CSS}</style></head><body><main class="wrap" style="padding:72px 24px"><h1 class="sec">Something went wrong</h1><p class="lead">Please try again in a moment. If it keeps happening, email info@kindlinecare.org.</p><p><a class="btn" href="/">Back home</a></p></main></body></html>`,500);
     }
   },
-  async scheduled(event, env){
+  async scheduled(event, env, ctx){
     await ensureSeed(env);
     const tables=['settings','programmes','news','partners','impact_stats','stories','submissions','subscribers','donations','images'];
     const out={exported_at:now(),version:VERSION};
     for(const t of tables){ const r=await env.DB.prepare(`SELECT * FROM ${t}`).all(); out[t]=r.results; }
     await env.UPLOADS.put(`backups/kindline-${now().slice(0,10)}.json`, JSON.stringify(out), {httpMetadata:{contentType:'application/json'}});
+    // Prune backups: keep the newest 14.
+    const keys = [];
+    let cursor;
+    do {
+      const page = await env.UPLOADS.list({prefix:'backups/', cursor});
+      for (const obj of page.objects) keys.push(obj.key);
+      cursor = page.truncated ? page.cursor : undefined;
+    } while (cursor);
+    keys.sort().reverse();
+    for (const key of keys.slice(14)) await env.UPLOADS.delete(key);
   }
 };
 function loginPage(s,email,error=''){
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex"><meta name="theme-color" content="#7e2a5f"><title>Admin Login | Kindline Care Foundation</title>
-<link rel="icon" href="/logo-mark.png"><style>${CSS}</style></head><body>
+<meta name="robots" content="noindex"><meta name="theme-color" content="#7e2a5f"><meta name="app-version" content="${VERSION}"><title>Admin Login | Kindline Care Foundation</title>
+<link rel="icon" href="/logo-mark.png"><link rel="manifest" href="/manifest.webmanifest"><style>${CSS}</style></head><body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="loginWrap"><div class="loginBrand"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true">
+<div class="loginWrap"><div class="loginBrand"><img class="mark" src="/logo-mark.png" alt="" aria-hidden="true" width="512" height="512">
 <div class="fbrand"><img src="/logo-mark.png" alt="" width="56" height="56"><span><span class="wm">Kindline Care</span><small>FOUNDATION</small></span></div>
 <div class="eyebrow" style="color:#f5b8d9">Administration</div>
 <h1>Restoring dignity.<br>Creating opportunity.</h1>
