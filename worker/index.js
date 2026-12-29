@@ -1,8 +1,8 @@
 // Kindline Care Foundation — Cloudflare Worker (D1 + R2 + Static Assets)
-// v1.2.0 platform-standards upgrade 29 Dec 2026 (security/perf/PWA; v1.1.0 UX, v1.0.0 rebuild same day). No plan gates: every feature unlocked.
+// v1.3.0 admin account self-service (email + password) 29 Dec 2026; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
 import { scryptSync, randomBytes, createHmac, createHash, timingSafeEqual } from 'node:crypto';
 
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const slugify = s => String(s||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80) || 'item';
 const now = () => new Date().toISOString();
@@ -126,6 +126,22 @@ function readSession(env, req){
   try{ const s = JSON.parse(Buffer.from(payload,'base64url').toString()); return s.exp > Date.now() ? s : null; }catch{ return null; }
 }
 const csrfFor = (env, session) => session ? sign(env,'csrf:'+session.email+':'+(session.pv||'')).slice(0,32) : '';
+// New-password policy (v1.3.0): 12+ chars with some variety; a long passphrase
+// (16+) may stay single-case. Returns an error string or '' when acceptable.
+function passwordProblem(pw, email){
+  const p = String(pw||'');
+  if (p.length < 12) return 'Use at least 12 characters.';
+  if (/^(.)\1+$/.test(p)) return 'That password is too repetitive — mix different characters or words.';
+  const local = String(email||'').split('@')[0].toLowerCase();
+  if (local.length >= 3 && p.toLowerCase().includes(local)) return 'Do not include your email name in your password.';
+  const classes = [/[a-z]/,/[A-Z]/,/[0-9]/,/[^A-Za-z0-9]/].filter(rx => rx.test(p)).length;
+  if (classes < 2 && p.length < 16) return 'Mix character types (for example letters with numbers or symbols), or use a passphrase of 16+ characters.';
+  return '';
+}
+async function logAudit(env, actor, action, detail){
+  try{ await env.DB.prepare('INSERT INTO audit(actor,action,detail) VALUES(?,?,?)').bind(actor,action,detail).run(); }
+  catch(e){ console.error('audit log failed', action, e && e.message || e); }
+}
 let settingsCache = null;
 async function settings(env){
   if (settingsCache && Date.now()-settingsCache.at < 30000) return settingsCache.value;
@@ -648,7 +664,7 @@ async function simplePage(env,s,path){
   return null;
 }
 
-const ADMIN_NAV = [['/admin','Dashboard','grid'],['/admin/content','Site Content','file'],['/admin/programmes','Programmes','book'],['/admin/news','News','spark'],['/admin/partners','Partners','users'],['/admin/impact','Impact','heart'],['/admin/images','Images','img'],['/admin/submissions','Submissions','inbox'],['/admin/donations','Donations','money'],['/admin/subscribers','Subscribers','mail'],['/admin/users','Admins','lock'],['/admin/export','Export','arrow']];
+const ADMIN_NAV = [['/admin','Dashboard','grid'],['/admin/content','Site Content','file'],['/admin/programmes','Programmes','book'],['/admin/news','News','spark'],['/admin/partners','Partners','users'],['/admin/impact','Impact','heart'],['/admin/images','Images','img'],['/admin/submissions','Submissions','inbox'],['/admin/donations','Donations','money'],['/admin/subscribers','Subscribers','mail'],['/admin/users','Admins','lock'],['/admin/account','Account Settings','shield'],['/admin/export','Export','arrow']];
 function adminLayout(s, session, title, body, path='/admin'){
   const nav = ADMIN_NAV.map(([h,l,ic])=>`<a href="${h}"${path===h||(h!=='/admin'&&path.startsWith(h+'/'))?' aria-current="page"':''}>${icon(ic)}${l}</a>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -822,16 +838,46 @@ async function adminPage(env, s, session, path, url){
     <h3 style="margin-top:0">Add administrator</h3>
     <div class="field"><label>Email</label><input name="email" type="email" required></div>
     <div class="field"><label>Name</label><input name="name"></div>
-    <div class="field"><label>Temporary password (share securely, they should change it)</label><input name="password" type="password" required minlength="10"></div>
+    <div class="field"><label>Temporary password — at least 12 characters (share securely; they should change it in Account Settings)</label><input name="password" type="password" required minlength="12" autocomplete="new-password"></div>
     <button class="btn" type="submit">Add admin</button></form>
-    <form method="post" action="/admin/users/password" class="formCard" style="padding:26px;margin-top:24px">${csrfField(env,session)}
-    <h3 style="margin-top:0">Change my password</h3>
-    <div class="field"><label>Current password</label><input name="current" type="password" required></div>
-    <div class="field"><label>New password</label><input name="password" type="password" required minlength="10"></div>
-    <button class="btn blue" type="submit">Change password</button></form>`;
+    <div class="formCard" style="padding:26px;margin-top:24px">
+    <h3 style="margin-top:0">Your own email &amp; password</h3>
+    <p class="mut" style="margin-top:0">Each administrator manages their own sign-in email and password — nobody can change another admin's credentials here.</p>
+    <a class="btn blue" href="/admin/account">Open Account Settings ${icon('arrow')}</a></div>`;
     return adminLayout(s,session,'Administrators',body,path);
   }
+  if(path==='/admin/account'){
+    const admin = await env.DB.prepare('SELECT email,name,role,created_at FROM admins WHERE email=?').bind(session.email).first();
+    return accountPage(env,s,session,admin,{msg:url.searchParams.get('msg')||''});
+  }
   return null;
+}
+
+// Account Settings (v1.3.0): self-service sign-in email + password for the
+// signed-in admin only. Errors re-render with the email fields preserved and
+// every password field blank.
+function accountPage(env, s, session, admin, {msg='', error='', newEmail='', confirmEmail=''}={}){
+  const banner = error
+    ? `<div class="notice" role="alert" style="margin-bottom:20px"><strong>Not saved.</strong> ${esc(error)}</div>`
+    : msg ? `<div class="ok" style="margin-bottom:20px" data-toast="${esc(msg)}" data-toast-once>${esc(msg)}</div>` : '';
+  const body = banner + `
+  <p class="lead">You are signed in as <strong>${esc(session.email)}</strong>${admin?.name?` (${esc(admin.name)})`:''} · role: ${esc(admin?.role||'admin')}${admin?.created_at?` · admin since ${fmtDate(admin.created_at)}`:''}.</p>
+  <form method="post" action="/admin/account/email" class="formCard" style="padding:26px;margin-bottom:24px" data-confirm="Change your sign-in email? You will be signed out everywhere and must sign in again with the new email.">${csrfField(env,session)}
+  <h3 style="margin-top:0">Change sign-in email</h3>
+  <p class="mut" style="margin-top:0">The change takes effect <strong>immediately</strong> and <strong>no verification email is sent</strong> — so type the new address carefully. You will be signed out on every device and must sign in again with the new email and your current password. Your old email will stop working straight away.</p>
+  <div class="field"><label>Current email</label><input type="email" value="${esc(session.email)}" disabled autocomplete="username"></div>
+  <div class="field"><label>New email</label><input name="new_email" type="email" required maxlength="254" value="${esc(newEmail)}" autocomplete="email" placeholder="you@example.org"></div>
+  <div class="field"><label>Confirm new email</label><input name="confirm_email" type="email" required maxlength="254" value="${esc(confirmEmail)}" autocomplete="email" placeholder="Type the new email again"></div>
+  <div class="field"><label>Current password (required to confirm it is you)</label><input name="current_password" type="password" required autocomplete="current-password"></div>
+  <button class="btn" type="submit">Change email &amp; sign me out</button></form>
+  <form method="post" action="/admin/account/password" class="formCard" style="padding:26px">${csrfField(env,session)}
+  <h3 style="margin-top:0">Change password</h3>
+  <p class="mut" style="margin-top:0">Use at least 12 characters — a few words plus a number or symbol works well. Changing your password signs out every other session; this browser stays signed in.</p>
+  <div class="field"><label>Current password</label><input name="current_password" type="password" required autocomplete="current-password"></div>
+  <div class="field"><label>New password</label><input name="new_password" type="password" required minlength="12" autocomplete="new-password"></div>
+  <div class="field"><label>Confirm new password</label><input name="confirm_password" type="password" required minlength="12" autocomplete="new-password"></div>
+  <button class="btn blue" type="submit">Change password</button></form>`;
+  return adminLayout(s,session,'Account Settings',body,'/admin/account');
 }
 
 async function uploadImage(env, file, prefix){
@@ -999,7 +1045,10 @@ export default {
           }
           return html(loginPage(s,email,'Incorrect email or password.'),401);
         }
-        return html(loginPage(s,''));
+        const notice = url.searchParams.get('notice')==='email-changed'
+          ? 'Your sign-in email has been changed and you have been signed out everywhere. Sign in with your new email address and your current password.'
+          : '';
+        return html(loginPage(s,'','',notice));
       }
       if(path.startsWith('/admin')){
         if(path==='/admin/logout' && req.method==='POST')
@@ -1016,6 +1065,7 @@ export default {
           return new Response(JSON.stringify(out,null,2),{headers:{'content-type':'application/json','cache-control':'no-store','content-disposition':'attachment; filename="kindline-export.json"',...SEC_HEADERS}});
         }
         if(req.method==='POST'){
+          if(!originOk(req)) return html('Cross-site request blocked',403);
           const form = await req.formData();
           if(!await checkCsrf(env,session,form)) return html('CSRF check failed',403);
           const g=k=>String(form.get(k)||'').trim();
@@ -1070,22 +1120,74 @@ export default {
               return done('/admin/subscribers','Subscriber updated.');
             }
             if(path==='/admin/users/add'){
-              if(!EMAIL_RE.test(g('email').toLowerCase()) || g('password').length < 10)
-                return done('/admin/users','Admin not added: a valid email and a password of at least 10 characters are required.');
-              await env.DB.prepare('INSERT INTO admins(email,name,password_hash) VALUES(?,?,?)').bind(g('email').toLowerCase(),g('name'),hashPassword(g('password'))).run();
+              const email=g('email').toLowerCase();
+              const problem = passwordProblem(form.get('password')||'', email);
+              if(!EMAIL_RE.test(email) || problem)
+                return done('/admin/users','Admin not added: a valid email and a stronger password are required. '+(problem||''));
+              const dupe=await env.DB.prepare('SELECT id FROM admins WHERE email=?').bind(email).first();
+              if(dupe) return done('/admin/users','Admin not added: that email is already an administrator.');
+              await env.DB.prepare('INSERT INTO admins(email,name,password_hash) VALUES(?,?,?)').bind(email,g('name'),hashPassword(form.get('password'))).run();
+              await logAudit(env,session.email,'admin.add',email);
               return done('/admin/users','Admin added.');
             }
-            if(path==='/admin/users/delete'){ await env.DB.prepare('DELETE FROM admins WHERE id=? AND email<>?').bind(g('id'),session.email).run(); return done('/admin/users','Admin removed.'); }
-            if(path==='/admin/users/password'){
-              const retry = rateLimit(req,'password-change',5,15*60000);
+            if(path==='/admin/users/delete'){
+              const target=await env.DB.prepare('SELECT email FROM admins WHERE id=?').bind(g('id')).first();
+              if(!target) return done('/admin/users','That admin no longer exists.');
+              if(target.email===session.email) return done('/admin/users','You cannot remove your own admin account.');
+              const count=await env.DB.prepare('SELECT COUNT(*) n FROM admins').first();
+              if(!count || count.n<=1) return done('/admin/users','The last administrator cannot be removed.');
+              await env.DB.prepare('DELETE FROM admins WHERE id=? AND email<>?').bind(g('id'),session.email).run();
+              await logAudit(env,session.email,'admin.remove',target.email);
+              return done('/admin/users','Admin removed.');
+            }
+            if(path==='/admin/account/email'){
+              const retry = rateLimit(req,'email-change',10,15*60000);
               if(retry) return tooMany(retry);
-              if(g('password').length < 10) return done('/admin/users','New password must be at least 10 characters.');
-              const admin=await env.DB.prepare('SELECT * FROM admins WHERE email=?').bind(session.email).first();
-              if(!admin || !verifyPassword(g('current'),admin.password_hash)) return done('/admin/users','Current password incorrect.');
-              const newHash = hashPassword(g('password'));
+              const newEmail=String(form.get('new_email')||'').trim().toLowerCase();
+              const confirmEmail=String(form.get('confirm_email')||'').trim().toLowerCase();
+              const admin=await env.DB.prepare('SELECT email,name,role,created_at,password_hash FROM admins WHERE email=?').bind(session.email).first();
+              const fail=(error,status=400)=>html(accountPage(env,s,session,admin,{error,newEmail,confirmEmail}),status);
+              if(!admin) return redirect('/admin/login',{'set-cookie':'kc_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'});
+              if(newEmail.length>254 || !EMAIL_RE.test(newEmail)) return fail('That new email address does not look valid.');
+              if(newEmail!==confirmEmail) return fail('The new email and its confirmation do not match.');
+              if(newEmail===session.email) return fail('That is already your sign-in email.');
+              if(!verifyPassword(String(form.get('current_password')||''),admin.password_hash))
+                return fail('Your current password is incorrect — nothing was changed.',401);
+              const dupe=await env.DB.prepare('SELECT id FROM admins WHERE email=?').bind(newEmail).first();
+              if(dupe) return fail('That email is already used by another administrator.',409);
+              // Rehashing the (verified) current password bumps pv, so every
+              // existing session — including this one — is revoked.
+              try{
+                await env.DB.prepare('UPDATE admins SET email=?,password_hash=? WHERE email=?')
+                  .bind(newEmail,hashPassword(form.get('current_password')),session.email).run();
+              }catch(e){
+                if(/unique|constraint/i.test(String(e&&e.message||e))) return fail('That email is already used by another administrator.',409);
+                throw e;
+              }
+              await logAudit(env,session.email,'admin.email_change',session.email+' -> '+newEmail);
+              return redirect('/admin/login?notice=email-changed',{'set-cookie':'kc_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'});
+            }
+            if(path==='/admin/account/password' || path==='/admin/users/password'){
+              const retry = rateLimit(req,'password-change',10,15*60000);
+              if(retry) return tooMany(retry);
+              // New field names on /admin/account/password; legacy names kept for /admin/users/password.
+              const current=String(form.get('current_password') ?? form.get('current') ?? '');
+              const next=String(form.get('new_password') ?? form.get('password') ?? '');
+              const confirm=form.get('confirm_password');
+              const admin=await env.DB.prepare('SELECT email,name,role,created_at,password_hash FROM admins WHERE email=?').bind(session.email).first();
+              const fail=(error,status=400)=>html(accountPage(env,s,session,admin,{error}),status);
+              if(!admin) return redirect('/admin/login',{'set-cookie':'kc_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'});
+              if(!verifyPassword(current,admin.password_hash))
+                return fail('Your current password is incorrect — nothing was changed.',401);
+              if(confirm!==null && next!==String(confirm)) return fail('The new password and its confirmation do not match.');
+              const problem=passwordProblem(next,session.email);
+              if(problem) return fail('New password not accepted: '+problem);
+              if(next===current) return fail('The new password must be different from your current password.');
+              const newHash = hashPassword(next);
               await env.DB.prepare('UPDATE admins SET password_hash=? WHERE email=?').bind(newHash,session.email).run();
+              await logAudit(env,session.email,'admin.password_change',session.email);
               // Fresh cookie for this browser; every other session is revoked by the pv change.
-              return redirect('/admin/users?msg='+encodeURIComponent('Password changed.'),{'set-cookie':`kc_session=${encodeURIComponent(makeSession(env,session.email,newHash))}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=43200`});
+              return redirect('/admin/account?msg='+encodeURIComponent('Password changed. Other sessions have been signed out.'),{'set-cookie':`kc_session=${encodeURIComponent(makeSession(env,session.email,newHash))}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=43200`});
             }
           }catch(e){
             if(e && e.user) return html(adminLayout(s,session,'Please check',`<div class="notice">${esc(e.message)}</div><p><a href="/admin">Back to dashboard</a></p>`),400);
@@ -1136,7 +1238,7 @@ export default {
     for (const key of keys.slice(14)) await env.UPLOADS.delete(key);
   }
 };
-function loginPage(s,email,error=''){
+function loginPage(s,email,error='',notice=''){
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><meta name="theme-color" content="#7e2a5f"><meta name="app-version" content="${VERSION}"><title>Admin Login | Kindline Care Foundation</title>
 <link rel="icon" href="/logo-mark.png"><link rel="manifest" href="/manifest.webmanifest"><style>${CSS}</style></head><body>
@@ -1150,6 +1252,7 @@ function loginPage(s,email,error=''){
 <main class="loginFormSide" id="main"><div class="loginCard">
 <div class="eyebrow">Admin sign in</div><h2 class="sec" style="margin-bottom:24px">Welcome <em>back</em></h2>
 ${error?`<div class="notice" role="alert" style="margin-bottom:18px">${esc(error)}</div>`:''}
+${notice?`<div class="ok" role="status" data-toast="${esc(notice)}" data-toast-once style="margin-bottom:18px">${esc(notice)}</div>`:''}
 ${loginForm(email)}
 <p class="small mut" style="text-align:center;margin-top:20px"><a href="/">← Back to the website</a></p>
 </div></main></div>${SCRIPT}</body></html>`;
