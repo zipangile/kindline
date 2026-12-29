@@ -904,7 +904,7 @@ export default {
         return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(u=>`<url><loc>https://kindlinecare.org${u}</loc></url>`).join('')}</urlset>`,
           {headers:{'content-type':'application/xml','cache-control':'public, max-age=300, stale-while-revalidate=3600',...SEC_HEADERS}});
       }
-      if(req.method==='GET' && !path.startsWith('/uploads/') && /\.(?:css|js|png|jpe?g|webp|gif|svg|ico|woff2?|webmanifest|txt)$/i.test(path)){
+      if((req.method==='GET'||req.method==='HEAD') && !path.startsWith('/uploads/') && /\.(?:css|js|png|jpe?g|webp|gif|svg|ico|woff2?|webmanifest|txt)$/i.test(path)){
         const asset = await env.ASSETS.fetch(req);
         if(asset.status===404) return new Response('Not found',{status:404,headers:{'cache-control':'no-store',...SEC_HEADERS}});
         const headers = new Headers(asset.headers);
