@@ -1,4 +1,4 @@
-// Kindline Care Foundation — client app v1.5.0 (external so CSP script-src 'self')
+// Kindline Care Foundation — client app v1.6.0 (external so CSP script-src 'self')
 (function () {
   'use strict';
   document.documentElement.classList.add('js');
@@ -99,7 +99,7 @@
     toast(msg);
   });
 
-  /* Donate presets + crypto idempotency key */
+  /* Friends presets + crypto idempotency key */
   var amount = document.getElementById('amount');
   document.querySelectorAll('.presets button').forEach(function (b) {
     b.addEventListener('click', function () {
@@ -109,6 +109,16 @@
       if (amount) amount.dispatchEvent(new Event('input', { bubbles: true }));
     });
   });
+  /* Friends gateway choice: phone is required only for Lenco */
+  var gatewayRadios = document.querySelectorAll('input[name="gateway"]');
+  var phoneInput = document.querySelector('#donateForm input[name="phone"]');
+  function syncPhoneRequired() {
+    if (!phoneInput || !gatewayRadios.length) return;
+    var chosen = document.querySelector('input[name="gateway"]:checked');
+    phoneInput.required = !!(chosen && chosen.value === 'lenco');
+  }
+  gatewayRadios.forEach(function (r) { r.addEventListener('change', syncPhoneRequired); });
+  syncPhoneRequired();
   var idem = document.getElementById('idem');
   if (idem) {
     if (window.crypto && crypto.randomUUID) idem.value = crypto.randomUUID();
@@ -119,7 +129,7 @@
   }
 
   /* Public form input preservation (sessionStorage, never passwords) */
-  var PRESERVE = ['/contact', '/volunteer', '/subscribe', '/donate'];
+  var PRESERVE = ['/contact', '/volunteer', '/subscribe', '/friends', '/donate'];
   function formActionPath(form) {
     try { return new URL(form.action, location.href).pathname.replace(/\/+$/, '') || '/'; } catch (e) { return ''; }
   }
@@ -193,9 +203,9 @@
             if (donMsg) donMsg.textContent = 'Your gift has been received — thank you. Reference ' + donRef + '.';
             toast('Gift received — thank you.');
           } else if (d.status === 'failed') {
-            if (donMsg) donMsg.textContent = 'That payment was not completed and nothing was charged. You can try again on the Donate page or use bank transfer.';
+            if (donMsg) donMsg.textContent = 'That payment was not completed and nothing was charged. You can try again on the Friends page or use bank transfer.';
           } else if (donTries < 40) setTimeout(donPoll, 5000);
-          else if (donMsg) donMsg.textContent = 'Still waiting for approval. Keep your reference ' + donRef + ' and contact us if the prompt does not arrive.';
+          else if (donMsg) donMsg.textContent = 'Still waiting for confirmation. Keep your reference ' + donRef + ' and contact us if the prompt does not arrive.';
         })
         .catch(function () { if (donTries < 40) setTimeout(donPoll, 5000); });
     };

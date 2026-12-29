@@ -62,8 +62,8 @@ ok('contact form -> privacy/data-rights/complaints',
 const volunteer = await get('/volunteer');
 ok('volunteer -> code + safeguarding + privacy',
   volunteer.t.includes('href="/volunteer-code"') && volunteer.t.includes('href="/safeguarding"'));
-const donate = await get('/donate');
-ok('donate -> donations policy + privacy', donate.t.includes('href="/donations-policy"') && donate.t.includes('href="/privacy"'));
+const donate = await get('/friends');
+ok('friends -> donations policy + privacy', donate.t.includes('href="/donations-policy"') && donate.t.includes('href="/privacy"'));
 
 // --- Admin CMS cycle ---
 if (!PW) {

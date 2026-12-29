@@ -2,10 +2,13 @@
 
 **The live app is the Cloudflare Worker** in `worker/index.js` (+ `worker/legal-policies.js`),
 with D1 (database), R2 (uploaded images + private nightly backups) and static assets in
-`public/`. Version 1.5.0 (29 Dec 2026): production Lenco self-serve — the Foundation enters
-its own Lenco keys in **Admin → Payment settings** (encrypted in D1, Demo/Live switch and
-test connection, no redeploy); online giving stays honestly in Demo until those live keys
-are added and tested. Bank transfer is live.
+`public/`. Version 1.6.0 (29 Dec 2026): the Donate page is now **Friends**
+(`/friends`; `/donate` redirects there), and **Admin → Payment settings** covers three
+gateways — **Lenco** mobile money, **Flutterwave** hosted checkout and **DPO Pay** hosted
+checkout — each with its own enable switch, Demo/Live mode, encrypted keys (last-4 only),
+test connection and clear-keys, no redeploy. Donors choose between the live gateways on the
+Friends page; disabled/Demo/unconfigured gateways are never offered. Online giving stays
+honestly in Demo until the Foundation adds its own live keys and tests. Bank transfer is live.
 
 The legacy Next.js app in `src/` is **not** the live site and is not deployed; it is kept
 for reference only. Do not deploy it (the old Fly CI workflow has been replaced with
@@ -15,7 +18,7 @@ test-only CI).
 
 ```bash
 npm run worker:dev            # local Worker (preview config, local D1/R2)
-npm run test:payments         # Lenco/payment-settings unit tests (fake keys, no network)
+npm run test:payments         # payment-settings unit tests: Lenco/Flutterwave/DPO (fake keys, no network)
 BASE=http://127.0.0.1:8787 ADMIN_PASSWORD=... npm run test:worker   # E2E vs running Worker
 BASE=http://127.0.0.1:8787 ADMIN_PASSWORD=... npm run test:legal    # legal CMS E2E
 npx wrangler d1 migrations apply kindline-preview --config wrangler.preview.toml --remote
@@ -25,9 +28,11 @@ npm run worker:deploy         # production (kindlinecare.org + www)
 ```
 
 Secrets (via `wrangler secret put`, never committed): `SESSION_SECRET`,
-`SETTINGS_ENCRYPTION_KEY` (encrypts saved Lenco keys), `ADMIN_PASSWORD` (first seed only).
+`SETTINGS_ENCRYPTION_KEY` (encrypts saved gateway keys), `ADMIN_PASSWORD` (first seed only).
 Optional: `RESEND_API_KEY` + `EMAIL_FROM` enable donation receipt/admin-alert email;
-without them no email is sent. Lenco keys belong in Admin → Payment settings, not env.
+without them no email is sent. Gateway keys belong in Admin → Payment settings, not env.
+Webhooks: `/webhooks/lenco`, `/webhooks/flutterwave` (secret hash = `verif-hash`);
+DPO returns donors to `/friends/return?gateway=dpo` and is re-verified server-side.
 
 Admin: https://kindlinecare.org/admin — content, legal policies, programmes, news,
 partners, impact, images, submissions, donations, payment settings, subscribers, admins.

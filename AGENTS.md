@@ -10,11 +10,16 @@ reference only — never deploy it; CI is test-only (`.github/workflows/ci.yml`)
 - Deploy order: migration (preview D1) → preview deploy → verify health/routes/auth →
   production migration → production deploy → verify apex+www health + screenshots.
   Commands are in `README.md`.
-- Payments: Lenco keys live encrypted in D1 via Admin → Payment settings
-  (`lenco_config_enc`, AES-256-GCM, `kindline-lenco-settings-v1:` derivation). Never put
-  real keys in code, env files, logs, exports or backups; the blob is excluded from
-  settings merge/export/backup. Demo is the honest default until the Foundation adds its
-  own live keys and tests. Never use another organisation's keys for Kindline.
+- Payments: gateway keys (Lenco, Flutterwave, DPO Pay) live encrypted in D1 via
+  Admin → Payment settings (`payments_config_enc`; legacy `lenco_config_enc` read as
+  fallback and retired on save; AES-256-GCM, `kindline-lenco-settings-v1:` derivation).
+  Each gateway has its own enable + Demo/Live; donors only see enabled+Live+configured
+  gateways on `/friends` (`/donate` 301s there; POST alias + `/api/donate/:ref/status`
+  kept). Never put real keys in code, env files, logs, exports or backups; both blobs are
+  excluded from settings merge/export/backup. A donation becomes successful only after
+  provider re-verification matching amount/currency/reference. Demo is the honest default
+  until the Foundation adds its own live keys and tests. Never use another organisation's
+  keys for Kindline.
 - Backups (`backups/` in R2) are private: `/uploads/*` serves only `site/` and
   `partners/` images. Keep it that way.
 - Legal policies are seeded from `worker/legal-policies.js` (INSERT OR IGNORE) and edited

@@ -1,4 +1,4 @@
-// v1.5.0 payment-settings / Lenco unit tests. No network, no real keys:
+// v1.6.0 payment-settings unit tests: Lenco + Flutterwave + DPO Pay. No network, no real keys:
 // fetch is stubbed, DB is faked. Run: node test/payment-settings.test.mjs
 import { createHmac } from 'node:crypto';
 import worker, { __test } from '../worker/index.js';
@@ -32,8 +32,8 @@ ok('uploads json blocked', !__test.publicUploadKeyOk('site/evil.json'));
 ok('uploads bare blocked', !__test.publicUploadKeyOk('kindline-2026-12-29.json'));
 
 // Encrypted blob excluded from settings merge/export/backup rows
-const rows = [{ k: 'site_name', v: 'Kindline' }, { k: 'lenco_config_enc', v: blob }];
-ok('blob excluded from rows', __test.stripSecretSettings(rows).length === 1 && __test.stripSecretSettings(rows)[0].k === 'site_name');
+const rows = [{ k: 'site_name', v: 'Kindline' }, { k: 'lenco_config_enc', v: blob }, { k: 'payments_config_enc', v: blob }];
+ok('blobs excluded from rows', __test.stripSecretSettings(rows).length === 1 && __test.stripSecretSettings(rows)[0].k === 'site_name');
 
 // Webhook signatures: SHA512 signature key + SHA256 webhook secret
 const raw = JSON.stringify({ data: { reference: 'KC-TEST', status: 'successful' } });
@@ -72,6 +72,74 @@ globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ da
 fe = fakeEnv();
 st = await __test.refreshDonation(fe, cfg, { id: 1, reference: 'KC-TEST', amount: 50, currency: 'ZMW', status: 'successful', provider_id: 'prov-1' });
 ok('refresh never downgrades successful', st === 'successful' && fe.updates.length === 0);
+
+// Gateway normalization: enabled + Live + configured is the only live state
+ok('flw disabled not live', __test.normalizeGateway(env, 'flutterwave', { enabled: false, mode: 'live', secretKey: 'FLWSECK_TEST-fake' }).live === false);
+ok('flw demo not live', __test.normalizeGateway(env, 'flutterwave', { enabled: true, mode: 'demo', secretKey: 'FLWSECK_TEST-fake' }).live === false);
+ok('flw live when enabled+live+key', __test.normalizeGateway(env, 'flutterwave', { enabled: true, mode: 'live', secretKey: 'FLWSECK-fake' }).live === true);
+ok('dpo needs token+service type', __test.normalizeGateway(env, 'dpo', { enabled: true, mode: 'live', companyToken: 'fake-token' }).live === false
+  && __test.normalizeGateway(env, 'dpo', { enabled: true, mode: 'live', companyToken: 'fake-token', serviceType: '5525' }).live === true);
+ok('dpo cleared wipes keys', __test.normalizeGateway(env, 'dpo', { enabled: true, mode: 'live', cleared: true, companyToken: 'x', serviceType: '1' }).companyToken === '');
+ok('lenco legacy enabled by default', __test.normalizeGateway(env, 'lenco', { mode: 'live', secretKey: 'sk_fake' }).live === true);
+
+// Flutterwave hosted checkout create + verify (stubbed fetch)
+let flwCalls = [];
+globalThis.fetch = async (url, opts) => { flwCalls.push([url, opts]);
+  return { ok: true, status: 200, json: async () => String(url).includes('/payments')
+    ? { status: 'success', data: { link: 'https://checkout.flutterwave.com/v3/hosted/pay/flwlnk-fake' } }
+    : { status: 'success', data: { id: 4242, tx_ref: 'KC-TEST', status: 'successful', amount: 50, currency: 'ZMW' } } }; };
+const flwCfg = { secretKey: 'FLWSECK_TEST-fake', secretHash: 'fake-secret-hash-0123456789' };
+const flwCreate = await __test.flutterwaveCreate(env, flwCfg, { amount: 50, currency: 'ZMW', reference: 'KC-TEST', email: 'a@b.example', name: 'A B', phone: '' }, 'https://kindlinecare.org');
+ok('flw create returns hosted link', flwCreate.link.startsWith('https://checkout.flutterwave.com/'));
+ok('flw create body tx_ref/redirect', (() => { const b = JSON.parse(flwCalls[0][1].body);
+  return b.tx_ref === 'KC-TEST' && b.currency === 'ZMW' && b.redirect_url === 'https://kindlinecare.org/friends/return?gateway=flutterwave'; })());
+globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ status: 'success', data: { link: 'https://evil.example/pay' } }) });
+ok('flw create rejects foreign link', await __test.flutterwaveCreate(env, flwCfg, { amount: 1, currency: 'ZMW', reference: 'KC-X', email: 'a@b.example', name: 'A' }, 'https://kindlinecare.org').then(() => false, () => true));
+globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({ status: 'error', message: 'Invalid secret key' }) });
+ok('flw create fake key fails safe', await __test.flutterwaveCreate(env, flwCfg, { amount: 1, currency: 'ZMW', reference: 'KC-X', email: 'a@b.example', name: 'A' }, 'https://kindlinecare.org').then(() => false, () => true));
+
+// Flutterwave webhook: verif-hash + flutterwave-signature, bad rejected
+const flwRaw = JSON.stringify({ event: 'charge.completed', data: { id: 4242, tx_ref: 'KC-TEST', status: 'successful' } });
+const flwSig = createHmac('sha256', flwCfg.secretHash).update(flwRaw).digest('base64');
+ok('flw webhook verif-hash ok', __test.flutterwaveWebhookOk(flwCfg, flwRaw, new Headers({ 'verif-hash': flwCfg.secretHash })) === true);
+ok('flw webhook signature ok', __test.flutterwaveWebhookOk(flwCfg, flwRaw, new Headers({ 'flutterwave-signature': flwSig })) === true);
+ok('flw webhook bad hash rejected', __test.flutterwaveWebhookOk(flwCfg, flwRaw, new Headers({ 'verif-hash': 'wrong' })) === false);
+ok('flw webhook unconfigured -> null', __test.flutterwaveWebhookOk({}, flwRaw, new Headers()) === null);
+
+// Flutterwave refresh: match -> successful, mismatch stays pending
+globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ status: 'success', data: { id: 4242, tx_ref: 'KC-TEST', status: 'successful', amount: 50, currency: 'ZMW' } }) });
+fe = fakeEnv();
+st = await __test.refreshDonation(fe, { gateways: { flutterwave: flwCfg } }, { id: 2, reference: 'KC-TEST', amount: 50, currency: 'ZMW', status: 'pending', gateway: 'flutterwave', provider_id: '' }, { txId: '4242' });
+ok('flw refresh successful on match', st === 'successful');
+globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ status: 'success', data: { id: 4242, tx_ref: 'KC-OTHER', status: 'successful', amount: 50, currency: 'ZMW' } }) });
+fe = fakeEnv();
+st = await __test.refreshDonation(fe, { gateways: { flutterwave: flwCfg } }, { id: 2, reference: 'KC-TEST', amount: 50, currency: 'ZMW', status: 'pending', gateway: 'flutterwave', provider_id: '' }, { txId: '4242' });
+ok('flw refresh tx_ref mismatch stays pending', st === 'pending');
+
+// DPO XML create + verify (stubbed fetch)
+ok('xml escape', __test.xmlEsc('<a>&"') === '&lt;a&gt;&amp;&quot;');
+ok('xml tag parse', __test.xmlTag('<API3G><Result>000</Result></API3G>', 'Result') === '000');
+ok('dpo endpoints demo sandbox / live', __test.dpoEndpoints('demo').api.includes('sandbox') && __test.dpoEndpoints('live').api.includes('secure.3gdirectpay.com'));
+let dpoCalls = [];
+globalThis.fetch = async (url, opts) => { dpoCalls.push([url, opts]);
+  return { ok: true, status: 200, text: async () => opts.body.includes('createToken')
+    ? '<?xml version="1.0"?><API3G><Result>000</Result><ResultExplanation>Transaction created</ResultExplanation><TransToken>FAKE-TOKEN-1234</TransToken></API3G>'
+    : '<?xml version="1.0"?><API3G><Result>000</Result><ResultExplanation>Transaction Paid</ResultExplanation><TransactionApproved>1</TransactionApproved><CompanyRef>KC-TEST</CompanyRef><TransactionAmount>50.00</TransactionAmount><TransactionCurrency>ZMW</TransactionCurrency></API3G>' }; };
+const dpoCfg = { companyToken: 'fake-company-token', serviceType: '5525', mode: 'live' };
+const dpoCreate = await __test.dpoCreate(env, dpoCfg, { amount: 50, currency: 'ZMW', reference: 'KC-TEST', email: 'a@b.example', name: 'A B', phone: '' }, 'https://kindlinecare.org');
+ok('dpo create returns hosted link + token', dpoCreate.provider_id === 'FAKE-TOKEN-1234' && dpoCreate.link.includes('payv3.php?ID=FAKE-TOKEN-1234'));
+ok('dpo create xml shape', dpoCalls[0][1].body.includes('<Request>createToken</Request>') && dpoCalls[0][1].body.includes('<CompanyRef>KC-TEST</CompanyRef>')
+  && dpoCalls[0][1].body.includes('<ServiceType>5525</ServiceType>') && dpoCalls[0][1].body.includes('/friends/return?gateway=dpo'));
+fe = fakeEnv();
+st = await __test.refreshDonation(fe, { gateways: { dpo: dpoCfg } }, { id: 3, reference: 'KC-TEST', amount: 50, currency: 'ZMW', status: 'pending', gateway: 'dpo', provider_id: 'FAKE-TOKEN-1234' });
+ok('dpo refresh successful on approved match', st === 'successful');
+globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => '<API3G><Result>000</Result><TransactionApproved>1</TransactionApproved><CompanyRef>KC-TEST</CompanyRef><TransactionAmount>999.00</TransactionAmount><TransactionCurrency>ZMW</TransactionCurrency></API3G>' });
+fe = fakeEnv();
+st = await __test.refreshDonation(fe, { gateways: { dpo: dpoCfg } }, { id: 3, reference: 'KC-TEST', amount: 50, currency: 'ZMW', status: 'pending', gateway: 'dpo', provider_id: 'FAKE-TOKEN-1234' });
+ok('dpo refresh amount mismatch stays pending', st === 'pending');
+globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => '<API3G><Result>801</Result><ResultExplanation>Invalid company token</ResultExplanation></API3G>' });
+ok('dpo create fake token fails safe', await __test.dpoCreate(env, dpoCfg, { amount: 1, currency: 'ZMW', reference: 'KC-X', email: 'a@b.example', name: 'A' }, 'https://kindlinecare.org').then(() => false, () => true));
+
 
 // Full worker: backup key 404s unauthenticated even if object exists
 const workerEnv = {

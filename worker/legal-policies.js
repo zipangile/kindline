@@ -12,11 +12,11 @@
 export const LEGAL_EFFECTIVE_DATE = '2026-12-29';
 
 // Slugs a legal policy may never take: core routes and system paths. This
-// prevents a policy from hijacking /admin, /donate, the sitemap, etc.
+// prevents a policy from hijacking /admin, /friends, the sitemap, etc.
 export const RESERVED_SLUGS = new Set([
   'admin', 'api', 'legal', 'uploads', 'webhooks', 'status', 'sitemap',
   'robots', 'about', 'programmes', 'programme', 'impact', 'partners',
-  'news', 'get-involved', 'volunteer', 'donate', 'donations', 'contact',
+  'news', 'get-involved', 'volunteer', 'friends', 'donate', 'donations', 'contact',
   'subscribe', 'login', 'logout', 'assets', 'images', 'app', 'sw',
   'manifest', 'favicon', 'logo', 'og-image', 'icon-192', 'account',
   'export', 'health', 'home', 'index', 'new', 'edit', 'preview',
@@ -65,7 +65,7 @@ We work to keep this site accurate and current, but we cannot guarantee that eve
 
 ## Donations
 
-Giving through this website is covered by our [Donations & Refunds Policy](/donations-policy). In short: while the [Donate page](/donate) shows **demo mode**, online giving moves no money; when it shows **live**, gifts are taken by Zambian mobile money through Lenco and you approve each payment on your own phone. Bank transfer details on the Donate page are live either way. Donors are never automatically subscribed to our newsletter.
+Giving through this website is covered by our [Donations & Refunds Policy](/donations-policy). In short: while the [Friends page](/friends) shows **demo mode**, online giving moves no money; when it shows **live**, gifts are taken through the payment provider(s) shown on that page — Lenco Zambian mobile money (you approve each payment on your own phone), and/or the Flutterwave or DPO Pay hosted checkout (card details are entered only on the provider's secure page, never on this website). Bank transfer details on the Friends page are live either way. Donors are never automatically subscribed to our newsletter.
 
 ## Privacy, cookies and safeguarding
 
@@ -106,7 +106,7 @@ For any privacy question, contact [{{contact_email}}](mailto:{{contact_email}}) 
 - **Contact form:** your name, email address, subject and message.
 - **Volunteer application:** your name, email, phone number, location, skills and interests, availability, and your message.
 - **Newsletter:** your email address, only when you subscribe yourself.
-- **Donations:** your name, email, phone number (if you give it), amount and currency. While the Donate page shows demo mode, online submissions record a pledge only and move no money. When live giving is enabled, your name, mobile-money number and amount are shared with Lenco and your mobile-money operator (MTN, Airtel or Zamtel) so they can request your approval; we never see or store your mobile-money PIN. Bank transfers are made through your own bank; we see the details your bank shares with the transfer.
+- **Donations:** your name, email, phone number (if you give it), amount and currency. While the Friends page shows demo mode, online submissions record a pledge only and move no money. When live giving is enabled, the details needed to take your gift are shared with the payment provider you choose on the Friends page: for Lenco, your name, mobile-money number and amount go to Lenco and your mobile-money operator (MTN, Airtel or Zamtel) so they can request your approval — we never see or store your mobile-money PIN; for Flutterwave or DPO Pay, your name, email, phone number (if given), amount and currency go to that provider and you enter any card details only on their secure hosted page — card details never reach this website. Bank transfers are made through your own bank; we see the details your bank shares with the transfer.
 - **Technical information:** basic server and security logs needed to run the site safely, and the limited browser storage described in our [Cookie Notice](/cookies). We do not use analytics or advertising trackers on this site.
 
 We do not ask for sensitive information through this website. Please do not send identity document numbers, bank card details or passwords through our forms.
@@ -168,7 +168,7 @@ ${STATUS_NOTE}`,
 
 ### Form preservation (session storage)
 
-When you type into our contact, volunteer, newsletter or donation forms, your browser temporarily remembers what you typed in **session storage** on your own device, so you do not lose your message if the page reloads. Passwords are never stored this way. This information stays in your browser tab, is cleared when the form is successfully submitted, and is not sent to us until you submit the form.
+When you type into our contact, volunteer, newsletter or Friends giving forms, your browser temporarily remembers what you typed in **session storage** on your own device, so you do not lose your message if the page reloads. Passwords are never stored this way. This information stays in your browser tab, is cleared when the form is successfully submitted, and is not sent to us until you submit the form.
 
 ### Notification memory (session storage)
 
@@ -196,15 +196,15 @@ ${STATUS_NOTE}`,
   {
     slug: 'donations-policy',
     title: 'Donations & Refunds Policy',
-    summary: 'How giving works — online mobile-money giving (demo until live), bank transfer, restricted gifts, receipts and refunds.',
+    summary: 'How giving works — online giving on the Friends page (demo until live), bank transfer, restricted gifts, receipts and refunds.',
     sort: 4,
     body: `Thank you for considering a gift to **Kindline Care Foundation**. This policy explains how donations through kindlinecare.org work, how restricted gifts are handled, and how to ask for a refund. Questions: [{{contact_email}}](mailto:{{contact_email}}) or {{contact_phone}} / {{contact_phone2}}.
 
 ## Online giving: demo mode until live
 
-**While the [Donate page](/donate) shows demo mode**, the online donation form records a demo pledge only — **no money moves, no mobile-money account is charged, and no recurring payment is set up.** Demo pledges are labelled DEMO in our records and are never counted as income.
+**While the [Friends page](/friends) shows demo mode**, the online giving form records a demo pledge only — **no money moves, no account is charged, and no recurring payment is set up.** Demo pledges are labelled DEMO in our records and are never counted as income.
 
-**When the Donate page shows live**, online gifts are taken in Zambian kwacha (ZMW) by mobile money (MTN, Airtel or Zamtel) through our payment provider, **Lenco**. You enter your mobile-money number and approve the prompt on your own phone — check the amount and recipient before approving, because nothing is taken without that approval. We never see or ask for your mobile-money PIN, and giving never sets up a recurring payment. A gift is complete only once Lenco confirms it; if you do not approve the prompt, no money moves. Always check the Donate page itself to see whether giving is demo or live before relying on either.
+**When the Friends page shows live**, you choose from the payment provider(s) shown there. With **Lenco**, gifts are taken in Zambian kwacha (ZMW) by mobile money (MTN, Airtel or Zamtel): you enter your mobile-money number and approve the prompt on your own phone — check the amount and recipient before approving, because nothing is taken without that approval, and we never see or ask for your mobile-money PIN. With **Flutterwave** or **DPO Pay**, you are redirected to that provider's secure hosted page to pay by card or mobile money — card details are entered only there, never on this website. Giving never sets up a recurring payment. A gift is complete only once the provider confirms it to us; if you do not approve or complete the payment, no money moves. Provider fees, where they apply, are charged under the Foundation's agreement with the provider and do not change the amount you choose to give unless the provider's page tells you otherwise before you pay. Always check the Friends page itself to see whether giving is demo or live, and which providers are offered, before relying on either.
 
 ## Bank transfer is live
 
@@ -216,7 +216,7 @@ To give today, please use bank transfer to the Foundation's account:
 - **Branch:** {{bank_branch}}
 - **SWIFT code:** {{bank_swift}}
 
-Please use your name as the payment reference where possible, and email [{{contact_email}}](mailto:{{contact_email}}) after transferring so we can acknowledge your gift promptly and issue a receipt if you would like one. Always check the account details on the Donate page before transferring, and contact us if anything looks different from what you expect — never act on changed bank details sent by an unexpected message.
+Please use your name as the payment reference where possible, and email [{{contact_email}}](mailto:{{contact_email}}) after transferring so we can acknowledge your gift promptly and issue a receipt if you would like one. Always check the account details on the Friends page before transferring, and contact us if anything looks different from what you expect — never act on changed bank details sent by an unexpected message.
 
 ## How gifts are used
 
@@ -233,7 +233,7 @@ We are glad to acknowledge gifts and provide a receipt on request — email [{{c
 ## Refunds
 
 - **Demo pledges:** no money moved, so there is nothing to refund. Contact us if you would like a demo record deleted.
-- **Mobile-money gifts made in error** (for example a wrong amount or duplicate gift): contact us as soon as possible at [{{contact_email}}](mailto:{{contact_email}}) or {{contact_phone}} with your donation reference. Where a genuine mistake or unauthorised payment is confirmed, we will refund to the original mobile-money number where the provider allows it, or agree another route with you.
+- **Online gifts made in error** (for example a wrong amount or duplicate gift, by mobile money or card): contact us as soon as possible at [{{contact_email}}](mailto:{{contact_email}}) or {{contact_phone}} with your donation reference. Where a genuine mistake or unauthorised payment is confirmed, we will refund to the original mobile-money number or card where the provider allows it, or agree another route with you.
 - **Bank transfers made in error** (for example a wrong amount or duplicate transfer): contact us as soon as possible at [{{contact_email}}](mailto:{{contact_email}}) or {{contact_phone}}. We will verify the transfer with our bank and, where the funds were received in error and are still available, return them, normally to the account they came from.
 - **Change of mind:** donations are generally final once received and applied to our work, but if you contact us promptly — before the gift has been spent — we will consider a refund request sympathetically and explain our decision.
 - **Suspected fraud:** if you believe a transfer was made without your authority, contact your bank immediately and also let us know, so we can cooperate with your bank and the authorities.
@@ -458,7 +458,7 @@ ${STATUS_NOTE}`,
 
 - Keep professional boundaries: do not give personal money or gifts to participants, lend or borrow from them, or enter business or romantic relationships with people you support through Kindline. Direct requests for help to the Foundation so support is fair and recorded.
 - Be honest in records, attendance, expenses and reports. Only claim expenses agreed in advance, with receipts where required.
-- Do not solicit donations in the Foundation's name, handle cash donations, or share our bank details except as directed by the Foundation. Direct donors to the [Donate page](/donate) and our [Donations Policy](/donations-policy).
+- Do not solicit donations in the Foundation's name, handle cash donations, or share our bank details except as directed by the Foundation. Direct donors to the [Friends page](/friends) and our [Donations Policy](/donations-policy).
 - Declare any conflict of interest (for example a family or business connection to a supplier or participant) to your supervisor.
 
 ## Confidentiality, photos and social media

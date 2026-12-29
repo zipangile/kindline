@@ -5,7 +5,7 @@ let pass = 0, fail = 0;
 const ok = (name, cond, extra='') => { if(cond){pass++;console.log('PASS',name);} else {fail++;console.log('FAIL',name,extra);} };
 const get = async p => { const r = await fetch(BASE+p); return {r, t: await r.text()}; };
 
-for (const p of ['/','/about','/programmes','/programmes/wesap','/impact','/partners','/news','/news/welcome','/get-involved','/volunteer','/donate','/contact','/legal','/privacy','/terms','/cookies','/donations-policy','/safeguarding','/complaints','/accessibility','/data-rights','/volunteer-code','/status','/robots.txt','/sitemap.xml','/logo.png','/og-image.jpg','/manifest.webmanifest','/sw.js','/app.js','/icon-192.png']){
+for (const p of ['/','/about','/programmes','/programmes/wesap','/impact','/partners','/news','/news/welcome','/get-involved','/volunteer','/friends','/contact','/legal','/privacy','/terms','/cookies','/donations-policy','/safeguarding','/complaints','/accessibility','/data-rights','/volunteer-code','/status','/robots.txt','/sitemap.xml','/logo.png','/og-image.jpg','/manifest.webmanifest','/sw.js','/app.js','/icon-192.png']){
   const {r} = await get(p); ok('GET '+p, r.status===200, 'status '+r.status);
 }
 const home = await get('/');
@@ -17,35 +17,42 @@ for (const p of ['/images/child-development-480.webp','/images/volunteers-480.jp
   const {r} = await get(p); ok('GET '+p, r.status===200, 'status '+r.status);
 }
 ok('home no plan gate', !/GROWTH|PRO plan|premium feature/i.test(home.t));
-const donate = await get('/donate');
-ok('donate presets', ['K10','K20','K30','K50','K100','K500'].every(x=>donate.t.includes(x)));
-ok('donate demo labelled', /demo/i.test(donate.t));
-ok('donate FNB block', donate.t.includes('63198221946'));
+const donate = await get('/friends');
+ok('friends title/heading', donate.t.includes('<title>Friends |') && donate.t.includes('Become a Friend'));
+ok('friends presets', ['K10','K20','K30','K50','K100','K500'].every(x=>donate.t.includes(x)));
+ok('friends demo labelled', /demo/i.test(donate.t));
+ok('friends FNB block', donate.t.includes('63198221946'));
+ok('friends nav/cta rename', home.t.includes('href="/friends">Friends</a>') && home.t.includes('Become a Friend') && !home.t.includes('href="/donate"'));
+ok('friends canonical/og', donate.t.includes('rel="canonical" href="https://kindlinecare.org/friends"') && donate.t.includes('og:title" content="Friends |'));
+const sitemap = await get('/sitemap.xml');
+ok('sitemap friends not donate', sitemap.t.includes('/friends</loc>') && !sitemap.t.includes('/donate</loc>'));
+let r = await fetch(BASE+'/donate', { redirect: 'manual' });
+ok('donate redirects to friends', r.status===301 && (r.headers.get('location')||'').startsWith('/friends'), 'status '+r.status+' loc '+r.headers.get('location'));
 const contact = await get('/contact');
 ok('contact service area', contact.t.includes('Chibombo District, Central Province') && contact.t.includes('Mtendere'));
 const health = await get('/api/health');
-ok('health v1.5.0', health.t.includes('"version":"1.5.0"') && health.t.includes('"db":"ok"'), health.t);
+ok('health v1.6.0', health.t.includes('"version":"1.6.0"') && health.t.includes('"db":"ok"'), health.t);
 ok('health no-store', (health.r.headers.get('cache-control')||'').includes('no-store'));
 const csp = home.r.headers.get('content-security-policy')||'';
 ok('security headers', csp.includes("script-src 'self';") && csp.includes("frame-ancestors 'none'") && csp.includes("base-uri 'self'") && csp.includes("form-action 'self'") && csp.includes("object-src 'none'") && csp.includes('img-src') && csp.includes('https:'), csp);
 ok('hsts + frame deny + permissions', (home.r.headers.get('strict-transport-security')||'').includes('max-age=') && home.r.headers.get('x-frame-options')==='DENY' && (home.r.headers.get('permissions-policy')||'').includes('camera=()'));
 ok('html no-store', (home.r.headers.get('cache-control')||'').includes('no-store'));
-ok('external app.js, no inline script', home.t.includes('/app.js?v=1.5.0') && !home.t.includes('<script>') && home.t.includes('manifest.webmanifest') && home.t.includes('name="app-version" content="1.5.0"'));
+ok('external app.js, no inline script', home.t.includes('/app.js?v=1.6.0') && !home.t.includes('<script>') && home.t.includes('manifest.webmanifest') && home.t.includes('name="app-version" content="1.6.0"'));
 ok('honeypot present', home.t.includes('name="website"') && donate.t.includes('name="website"') && contact.t.includes('name="website"'));
 const manifest = await get('/manifest.webmanifest');
 ok('manifest valid', (manifest.r.headers.get('content-type')||'').includes('manifest') && manifest.t.includes('Kindline') && manifest.t.includes('512x512'));
 const sw = await get('/sw.js');
-ok('service worker', sw.t.includes('kindline-v1.5.0') && (sw.r.headers.get('cache-control')||'').includes('no-cache'));
-const appjs = await get('/app.js?v=1.5.0');
+ok('service worker', sw.t.includes('kindline-v1.6.0') && (sw.r.headers.get('cache-control')||'').includes('no-cache'));
+const appjs = await get('/app.js?v=1.6.0');
 ok('versioned asset immutable', (appjs.r.headers.get('cache-control')||'').includes('immutable'));
 const logo = await get('/logo-mark.png');
 ok('static asset cache', (logo.r.headers.get('cache-control')||'').includes('max-age=86400') && (logo.r.headers.get('cache-control')||'').includes('stale-while-revalidate=604800'));
 const status = await get('/status');
-ok('status page', status.r.status===200 && status.t.includes('1.5.0') && status.t.includes('Database'));
+ok('status page', status.r.status===200 && status.t.includes('1.6.0') && status.t.includes('Database'));
 const news = await get('/news');
 ok('readable news date', /\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}/.test(news.t));
 
-for (const p of ['/about/','/programmes/','/programmes/wesap/','/impact/','/partners/','/news/','/news/welcome/','/get-involved/','/volunteer/','/donate/','/contact/','/legal/','/privacy/','/terms/','/cookies/','/admin/login/']){
+for (const p of ['/about/','/programmes/','/programmes/wesap/','/impact/','/partners/','/news/','/news/welcome/','/get-involved/','/volunteer/','/friends/','/contact/','/legal/','/privacy/','/terms/','/cookies/','/admin/login/']){
   const {r} = await get(p); ok('GET slash '+p, r.status===200, 'status '+r.status);
 }
 ok('home ux shell', home.t.includes('logo-mark-128.png') && home.t.includes('Skip to content') && home.t.includes('menuBtn') && home.t.includes('pathways'));
@@ -55,32 +62,40 @@ ok('about aria-current', about.t.includes('aria-current="page"'));
 
 // forms
 const fd = obj => { const f=new FormData(); for(const [k,v] of Object.entries(obj)) f.set(k,v); return f; };
-let r = await fetch(BASE+'/contact',{method:'POST',body:fd({name:'Test User',email:'test@example.com',subject:'Hello',message:'E2E contact'})});
+r = await fetch(BASE+'/contact',{method:'POST',body:fd({name:'Test User',email:'test@example.com',subject:'Hello',message:'E2E contact'})});
 ok('contact form', r.status===200 && (await r.text()).includes('message received'));
 r = await fetch(BASE+'/volunteer',{method:'POST',body:fd({name:'Vol Test',email:'vol@example.com',phone:'+260900000000',location:'Lusaka',skills:'teaching',availability:'weekends',message:'I want to help'})});
 ok('volunteer form', r.status===200);
 r = await fetch(BASE+'/subscribe',{method:'POST',body:fd({email:'sub@example.com'})});
 ok('subscribe', r.status===200);
 const idem = 'e2e-'+Date.now();
-r = await fetch(BASE+'/donate',{method:'POST',body:fd({amount:'50',currency:'ZMW',name:'Donor Test',email:'donor@example.com',phone:'+260900000001',idempotency:idem})});
+r = await fetch(BASE+'/friends',{method:'POST',body:fd({amount:'50',currency:'ZMW',name:'Donor Test',email:'donor@example.com',phone:'+260900000001',idempotency:idem})});
 const dt = await r.text();
-ok('donate demo', r.status===200 && dt.includes('DEMO') && dt.includes('KC-'), dt.slice(0,200));
-r = await fetch(BASE+'/donate',{method:'POST',body:fd({amount:'50',currency:'ZMW',name:'Donor Test',email:'donor@example.com',idempotency:idem})});
-ok('donate idempotent', r.status===200 && (await r.text()).includes('KC-'));
-r = await fetch(BASE+'/donate',{method:'POST',body:fd({amount:'999',currency:'ZMW',name:'Donor Test',email:'donor@example.com',idempotency:idem})});
-ok('donate duplicate different amount 409', r.status===409, 'status '+r.status);
-r = await fetch(BASE+'/donate',{method:'POST',body:fd({amount:'2000000',currency:'ZMW',name:'Donor Test',email:'donor@example.com',idempotency:idem+'-cap'})});
-ok('donate cap 400', r.status===400, 'status '+r.status);
-r = await fetch(BASE+'/donate',{method:'POST',body:fd({amount:'50',currency:'XXX',name:'Donor Test',email:'donor@example.com',idempotency:idem+'-cur'})});
-ok('donate currency whitelist 400', r.status===400, 'status '+r.status);
-r = await fetch(BASE+'/donate',{method:'POST',body:fd({amount:'50',currency:'ZMW',name:'Bot',email:'bot@example.com',website:'http://spam.example',idempotency:idem+'-bot'})});
-ok('donate honeypot pretends success', r.status===200 && (await r.text()).includes('Thank you'));
+ok('friends demo', r.status===200 && dt.includes('DEMO') && dt.includes('KC-'), dt.slice(0,200));
+r = await fetch(BASE+'/friends',{method:'POST',body:fd({amount:'50',currency:'ZMW',name:'Donor Test',email:'donor@example.com',idempotency:idem})});
+ok('friends idempotent', r.status===200 && (await r.text()).includes('KC-'));
+r = await fetch(BASE+'/friends',{method:'POST',body:fd({amount:'999',currency:'ZMW',name:'Donor Test',email:'donor@example.com',idempotency:idem})});
+ok('friends duplicate different amount 409', r.status===409, 'status '+r.status);
+r = await fetch(BASE+'/friends',{method:'POST',body:fd({amount:'2000000',currency:'ZMW',name:'Donor Test',email:'donor@example.com',idempotency:idem+'-cap'})});
+ok('friends cap 400', r.status===400, 'status '+r.status);
+r = await fetch(BASE+'/friends',{method:'POST',body:fd({amount:'50',currency:'XXX',name:'Donor Test',email:'donor@example.com',idempotency:idem+'-cur'})});
+ok('friends currency whitelist 400', r.status===400, 'status '+r.status);
+r = await fetch(BASE+'/friends',{method:'POST',body:fd({amount:'50',currency:'ZMW',name:'Bot',email:'bot@example.com',website:'http://spam.example',idempotency:idem+'-bot'})});
+ok('friends honeypot pretends success', r.status===200 && (await r.text()).includes('Thank you'));
 r = await fetch(BASE+'/contact',{method:'POST',body:fd({name:'Bot',email:'bot@example.com',message:'spam',website:'filled'})});
 ok('contact honeypot pretends success', r.status===200 && (await r.text()).includes('message received'));
 r = await fetch(BASE+'/contact',{method:'POST',headers:{origin:'https://evil.example'},body:fd({name:'Eve',email:'eve@example.com',message:'hi'})});
 ok('cross-site origin blocked 403', r.status===403, 'status '+r.status);
 r = await fetch(BASE+'/webhooks/lenco',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({reference:'KC-FAKE',status:'successful'})});
 ok('webhook forged rejected', [401,501].includes(r.status), 'status '+r.status);
+r = await fetch(BASE+'/friends',{method:'POST',body:fd({amount:'50',currency:'ZMW',name:'Tamper',email:'tamper@example.com',gateway:'flutterwave',idempotency:idem+'-gw'})});
+ok('friends tampered gateway rejected demo', r.status===400, 'status '+r.status);
+r = await fetch(BASE+'/webhooks/flutterwave',{method:'POST',headers:{'content-type':'application/json','verif-hash':'wrong'},body:JSON.stringify({event:'charge.completed',data:{id:1,tx_ref:'KC-FAKE',status:'successful'}})});
+ok('flutterwave webhook forged rejected', [401,501].includes(r.status), 'status '+r.status);
+r = await fetch(BASE+'/webhooks/dpo',{method:'POST',headers:{'content-type':'application/xml'},body:'<API3G><TransToken>FAKE</TransToken><CompanyRef>KC-FAKE</CompanyRef></API3G>'});
+ok('dpo webhook unconfigured rejected', [401,501].includes(r.status), 'status '+r.status);
+r = await fetch(BASE+'/friends/return?gateway=flutterwave&tx_ref=KC-NOPE&transaction_id=1');
+ok('friends return unknown ref 404', r.status===404, 'status '+r.status);
 
 // admin
 r = await fetch(BASE+'/admin',{redirect:'manual'});
@@ -90,7 +105,7 @@ if (PW){
   const cookie = (r.headers.get('set-cookie')||'').split(';')[0];
   ok('admin login', r.status===303 && cookie.includes('kc_session'), 'status '+r.status);
   const H = {cookie};
-  for (const p of ['/admin','/admin/content','/admin/legal','/admin/programmes','/admin/news','/admin/partners','/admin/impact','/admin/images','/admin/submissions','/admin/donations','/admin/subscribers','/admin/users','/admin/account']){
+  for (const p of ['/admin','/admin/content','/admin/legal','/admin/programmes','/admin/news','/admin/partners','/admin/impact','/admin/images','/admin/submissions','/admin/donations','/admin/payments','/admin/subscribers','/admin/users','/admin/account']){
     const rr = await fetch(BASE+p,{headers:H}); ok('admin GET '+p, rr.status===200, 'status '+rr.status);
   }
   const dash = await (await fetch(BASE+'/admin/images',{headers:H})).text();
