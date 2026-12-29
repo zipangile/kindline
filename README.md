@@ -1,36 +1,33 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Kindline Care Foundation — kindlinecare.org
 
-## Getting Started
+**The live app is the Cloudflare Worker** in `worker/index.js` (+ `worker/legal-policies.js`),
+with D1 (database), R2 (uploaded images + private nightly backups) and static assets in
+`public/`. Version 1.5.0 (29 Dec 2026): production Lenco self-serve — the Foundation enters
+its own Lenco keys in **Admin → Payment settings** (encrypted in D1, Demo/Live switch and
+test connection, no redeploy); online giving stays honestly in Demo until those live keys
+are added and tested. Bank transfer is live.
 
-First, run the development server:
+The legacy Next.js app in `src/` is **not** the live site and is not deployed; it is kept
+for reference only. Do not deploy it (the old Fly CI workflow has been replaced with
+test-only CI).
+
+## Run / test / deploy
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm run worker:dev            # local Worker (preview config, local D1/R2)
+npm run test:payments         # Lenco/payment-settings unit tests (fake keys, no network)
+BASE=http://127.0.0.1:8787 ADMIN_PASSWORD=... npm run test:worker   # E2E vs running Worker
+BASE=http://127.0.0.1:8787 ADMIN_PASSWORD=... npm run test:legal    # legal CMS E2E
+npx wrangler d1 migrations apply kindline-preview --config wrangler.preview.toml --remote
+npm run worker:deploy:preview # preview Worker
+npx wrangler d1 migrations apply kindline-prod --config wrangler.production.toml --remote
+npm run worker:deploy         # production (kindlinecare.org + www)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Secrets (via `wrangler secret put`, never committed): `SESSION_SECRET`,
+`SETTINGS_ENCRYPTION_KEY` (encrypts saved Lenco keys), `ADMIN_PASSWORD` (first seed only).
+Optional: `RESEND_API_KEY` + `EMAIL_FROM` enable donation receipt/admin-alert email;
+without them no email is sent. Lenco keys belong in Admin → Payment settings, not env.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
-
-## Learn More
-
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Admin: https://kindlinecare.org/admin — content, legal policies, programmes, news,
+partners, impact, images, submissions, donations, payment settings, subscribers, admins.

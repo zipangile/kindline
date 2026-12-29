@@ -1,4 +1,4 @@
-// Kindline Care Foundation — client app v1.4.3 (external so CSP script-src 'self')
+// Kindline Care Foundation — client app v1.5.0 (external so CSP script-src 'self')
 (function () {
   'use strict';
   document.documentElement.classList.add('js');
@@ -176,6 +176,31 @@
   document.querySelectorAll('[data-print]').forEach(function (b) {
     b.addEventListener('click', function () { window.print(); });
   });
+
+  /* Donation status: poll while a mobile-money gift is pending approval */
+  var donBox = document.querySelector('[data-donate-ref]');
+  if (donBox) {
+    var donRef = donBox.getAttribute('data-donate-ref');
+    var donMsg = donBox.querySelector('[data-donate-status]');
+    var donTries = 0;
+    var donPoll = function () {
+      donTries++;
+      fetch('/api/donate/' + encodeURIComponent(donRef) + '/status', { headers: { accept: 'application/json' }, cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (d) {
+          if (!d) return;
+          if (d.status === 'successful') {
+            if (donMsg) donMsg.textContent = 'Your gift has been received — thank you. Reference ' + donRef + '.';
+            toast('Gift received — thank you.');
+          } else if (d.status === 'failed') {
+            if (donMsg) donMsg.textContent = 'That payment was not completed and nothing was charged. You can try again on the Donate page or use bank transfer.';
+          } else if (donTries < 40) setTimeout(donPoll, 5000);
+          else if (donMsg) donMsg.textContent = 'Still waiting for approval. Keep your reference ' + donRef + ' and contact us if the prompt does not arrive.';
+        })
+        .catch(function () { if (donTries < 40) setTimeout(donPoll, 5000); });
+    };
+    setTimeout(donPoll, 4000);
+  }
 
   /* Service worker */
   if ('serviceWorker' in navigator) {

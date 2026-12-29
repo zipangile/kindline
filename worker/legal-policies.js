@@ -65,7 +65,7 @@ We work to keep this site accurate and current, but we cannot guarantee that eve
 
 ## Donations
 
-Giving through this website is covered by our [Donations & Refunds Policy](/donations-policy). In short: online giving is currently in **demo mode** and moves no money, while bank transfer details on the [Donate page](/donate) are live. Donors are never automatically subscribed to our newsletter.
+Giving through this website is covered by our [Donations & Refunds Policy](/donations-policy). In short: while the [Donate page](/donate) shows **demo mode**, online giving moves no money; when it shows **live**, gifts are taken by Zambian mobile money through Lenco and you approve each payment on your own phone. Bank transfer details on the Donate page are live either way. Donors are never automatically subscribed to our newsletter.
 
 ## Privacy, cookies and safeguarding
 
@@ -106,7 +106,7 @@ For any privacy question, contact [{{contact_email}}](mailto:{{contact_email}}) 
 - **Contact form:** your name, email address, subject and message.
 - **Volunteer application:** your name, email, phone number, location, skills and interests, availability, and your message.
 - **Newsletter:** your email address, only when you subscribe yourself.
-- **Donations:** your name, email, phone number (if you give it), amount and currency. Online giving is currently in demo mode, so demo submissions record a pledge only and move no money. Bank transfers are made through your own bank; we see the details your bank shares with the transfer.
+- **Donations:** your name, email, phone number (if you give it), amount and currency. While the Donate page shows demo mode, online submissions record a pledge only and move no money. When live giving is enabled, your name, mobile-money number and amount are shared with Lenco and your mobile-money operator (MTN, Airtel or Zamtel) so they can request your approval; we never see or store your mobile-money PIN. Bank transfers are made through your own bank; we see the details your bank shares with the transfer.
 - **Technical information:** basic server and security logs needed to run the site safely, and the limited browser storage described in our [Cookie Notice](/cookies). We do not use analytics or advertising trackers on this site.
 
 We do not ask for sensitive information through this website. Please do not send identity document numbers, bank card details or passwords through our forms.
@@ -196,13 +196,15 @@ ${STATUS_NOTE}`,
   {
     slug: 'donations-policy',
     title: 'Donations & Refunds Policy',
-    summary: 'How giving works today — demo online giving, live bank transfer, restricted gifts, receipts and refunds.',
+    summary: 'How giving works — online mobile-money giving (demo until live), bank transfer, restricted gifts, receipts and refunds.',
     sort: 4,
     body: `Thank you for considering a gift to **Kindline Care Foundation**. This policy explains how donations through kindlinecare.org work, how restricted gifts are handled, and how to ask for a refund. Questions: [{{contact_email}}](mailto:{{contact_email}}) or {{contact_phone}} / {{contact_phone2}}.
 
-## Online giving is currently in demo mode
+## Online giving: demo mode until live
 
-The online donation form on our [Donate page](/donate) is currently in **demo mode** while the Foundation completes its payment setup. Submitting it records a demo pledge only — **no money moves, no card or mobile-money account is charged, and no recurring payment is set up.** Demo pledges are labelled DEMO in our records and are never counted as income. When live online giving begins, this policy and the Donate page will be updated before any money is taken.
+**While the [Donate page](/donate) shows demo mode**, the online donation form records a demo pledge only — **no money moves, no mobile-money account is charged, and no recurring payment is set up.** Demo pledges are labelled DEMO in our records and are never counted as income.
+
+**When the Donate page shows live**, online gifts are taken in Zambian kwacha (ZMW) by mobile money (MTN, Airtel or Zamtel) through our payment provider, **Lenco**. You enter your mobile-money number and approve the prompt on your own phone — check the amount and recipient before approving, because nothing is taken without that approval. We never see or ask for your mobile-money PIN, and giving never sets up a recurring payment. A gift is complete only once Lenco confirms it; if you do not approve the prompt, no money moves. Always check the Donate page itself to see whether giving is demo or live before relying on either.
 
 ## Bank transfer is live
 
@@ -231,6 +233,7 @@ We are glad to acknowledge gifts and provide a receipt on request — email [{{c
 ## Refunds
 
 - **Demo pledges:** no money moved, so there is nothing to refund. Contact us if you would like a demo record deleted.
+- **Mobile-money gifts made in error** (for example a wrong amount or duplicate gift): contact us as soon as possible at [{{contact_email}}](mailto:{{contact_email}}) or {{contact_phone}} with your donation reference. Where a genuine mistake or unauthorised payment is confirmed, we will refund to the original mobile-money number where the provider allows it, or agree another route with you.
 - **Bank transfers made in error** (for example a wrong amount or duplicate transfer): contact us as soon as possible at [{{contact_email}}](mailto:{{contact_email}}) or {{contact_phone}}. We will verify the transfer with our bank and, where the funds were received in error and are still available, return them, normally to the account they came from.
 - **Change of mind:** donations are generally final once received and applied to our work, but if you contact us promptly — before the gift has been spent — we will consider a refund request sympathetically and explain our decision.
 - **Suspected fraud:** if you believe a transfer was made without your authority, contact your bank immediately and also let us know, so we can cooperate with your bank and the authorities.

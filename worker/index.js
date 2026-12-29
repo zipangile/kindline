@@ -1,9 +1,9 @@
 // Kindline Care Foundation — Cloudflare Worker (D1 + R2 + Static Assets)
-// v1.4.3 viewport/media scaling sweep; v1.4.2 must-change temporary password on first sign-in 29 Dec 2026; v1.4.0 Legal Policies CMS + legal centre 29 Dec 2026; v1.3.0 admin account self-service; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
-import { scryptSync, randomBytes, createHmac, createHash, timingSafeEqual } from 'node:crypto';
+// v1.5.0 production Lenco self-serve (Admin Payment settings, MoMo collect/verify, webhook re-verification) + backup-exposure fix + hardening 29 Dec 2026; v1.4.3 viewport/media scaling sweep; v1.4.2 must-change temporary password on first sign-in 29 Dec 2026; v1.4.0 Legal Policies CMS + legal centre 29 Dec 2026; v1.3.0 admin account self-service; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
+import { scryptSync, randomBytes, createHmac, createHash, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { SEED_LEGAL_POLICIES, LEGAL_EFFECTIVE_DATE, slugProblem, renderPolicyBody } from './legal-policies.js';
 
-const VERSION = '1.4.3';
+const VERSION = '1.5.0';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const slugify = s => String(s||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80) || 'item';
 const now = () => new Date().toISOString();
@@ -106,6 +106,7 @@ function ensureSeed(env){
 }
 async function doSeed(env){
   await ensureLegalPolicies(env);
+  await ensureDonationColumns(env);
   const c = await env.DB.prepare('SELECT COUNT(*) n FROM settings').first();
   if (!c || c.n === 0){
     const stmts = Object.entries(SEED_SETTINGS).map(([k,v]) => env.DB.prepare('INSERT OR IGNORE INTO settings(k,v) VALUES(?,?)').bind(k,v));
@@ -172,9 +173,163 @@ async function settings(env){
   if (settingsCache && Date.now()-settingsCache.at < 30000) return settingsCache.value;
   const rows = await env.DB.prepare('SELECT k,v FROM settings').all();
   const s = {...SEED_SETTINGS};
-  for (const r of rows.results || []) if (r.v !== '') s[r.k] = r.v;
+  for (const r of rows.results || []) if (r.v !== '' && r.k !== 'lenco_config_enc') s[r.k] = r.v; // encrypted payment keys never merge into site settings
   settingsCache = {at: Date.now(), value: s};
   return s;
+}
+
+/* --- Lenco payments (v1.5.0) ---------------------------------------------
+   Keys are entered by the Foundation in Admin -> Payment settings and stored
+   AES-256-GCM encrypted in D1 settings (lenco_config_enc), derived from
+   SETTINGS_ENCRYPTION_KEY || SESSION_SECRET (>=16 chars, fail-closed).
+   Env LENCO_* are a fallback only until a config is saved in Admin; an
+   explicitly saved Demo mode (including after "remove keys") always wins
+   over env, so clearing keys can never silently go live again.
+   Donations are server-side mobile-money collections: no Lenco JS in the
+   browser, so CSP needs no Lenco origin. */
+const LENCO_API = 'https://api.lenco.co/access/v2';
+function lencoEncKey(env){
+  const base = env.SETTINGS_ENCRYPTION_KEY || env.SESSION_SECRET;
+  if (!base || String(base).length < 16) return null;
+  return createHash('sha256').update('kindline-lenco-settings-v1:' + base).digest();
+}
+function lencoEncrypt(env, obj){
+  const key = lencoEncKey(env); if (!key) throw new Error('encryption-unavailable');
+  const iv = randomBytes(12), c = createCipheriv('aes-256-gcm', key, iv);
+  const ct = Buffer.concat([c.update(JSON.stringify(obj), 'utf8'), c.final()]);
+  return 'v1.' + iv.toString('base64url') + '.' + c.getAuthTag().toString('base64url') + '.' + ct.toString('base64url');
+}
+function lencoDecrypt(env, blob){
+  try{
+    const key = lencoEncKey(env); if (!key) return null;
+    const [v, iv, tag, ct] = String(blob || '').split('.'); if (v !== 'v1') return null;
+    const d = createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64url'));
+    d.setAuthTag(Buffer.from(tag, 'base64url'));
+    return JSON.parse(Buffer.concat([d.update(Buffer.from(ct, 'base64url')), d.final()]).toString('utf8'));
+  }catch{ return null; }
+}
+const maskKey = k => !k ? 'Not set' : '••••••••' + String(k).slice(-4);
+async function lencoStored(env){
+  try{
+    const row = await env.DB.prepare("SELECT v FROM settings WHERE k='lenco_config_enc'").first();
+    if (!row || !row.v) return null;
+    return lencoDecrypt(env, row.v);
+  }catch{ return null; }
+}
+async function lencoConfig(env){
+  const st = await lencoStored(env);
+  if (st){
+    const secretKey = st.cleared ? '' : (st.secretKey || env.LENCO_SECRET_KEY || '');
+    return {
+      publicKey: st.cleared ? '' : (st.publicKey || env.LENCO_PUBLIC_KEY || ''),
+      secretKey,
+      webhookSecret: st.cleared ? '' : (st.webhookSecret || env.LENCO_WEBHOOK_SECRET || ''),
+      signatureKey: st.cleared ? '' : (st.signatureKey || env.LENCO_SIGNATURE_KEY || ''),
+      mode: (st.mode === 'live' && secretKey && !st.cleared) ? 'live' : 'demo',
+      source: 'admin', cleared: !!st.cleared,
+      updatedAt: st.updatedAt || '', updatedBy: st.updatedBy || '', lastTest: st.lastTest || null,
+    };
+  }
+  const secretKey = env.LENCO_SECRET_KEY || '';
+  return {
+    publicKey: env.LENCO_PUBLIC_KEY || '', secretKey,
+    webhookSecret: env.LENCO_WEBHOOK_SECRET || '', signatureKey: env.LENCO_SIGNATURE_KEY || '',
+    mode: secretKey ? 'live' : 'demo', source: secretKey ? 'env' : 'none',
+    cleared: false, updatedAt: '', updatedBy: '', lastTest: null,
+  };
+}
+const lencoLive = async env => (await lencoConfig(env)).mode === 'live';
+// Zambian mobile prefixes: MTN 096/076, Airtel 097/077, Zamtel 095/075.
+function operatorOf(phone){
+  const p = String(phone || '').replace(/\D/g, '').replace(/^260/, '0');
+  if (/^09[6]/.test(p) || /^076/.test(p)) return 'mtn';
+  if (/^097/.test(p) || /^077/.test(p)) return 'airtel';
+  if (/^095/.test(p) || /^075/.test(p)) return 'zamtel';
+  return '';
+}
+const normalizePhone = phone => '260' + String(phone || '').replace(/\D/g, '').replace(/^260/, '').replace(/^0/, '');
+const validZmPhone = phone => /^260(9[567]|7[567])\d{7}$/.test(normalizePhone(phone));
+async function lencoCollect(env, cfg, d){
+  if (cfg.mode !== 'live') return { demo: true };
+  const r = await fetch(LENCO_API + '/collections/mobile-money', {
+    method: 'POST', signal: AbortSignal.timeout(15000),
+    headers: { Authorization: 'Bearer ' + cfg.secretKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ amount: d.amount, currency: 'ZMW', reference: d.reference, phone: normalizePhone(d.phone), operator: d.operator, country: 'ZM', bearer: 'merchant' }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j && j.message) || ('Payment provider error (HTTP ' + r.status + ')'));
+  return { provider_id: (j.data && j.data.id) || '' };
+}
+async function lencoVerify(env, cfg, row){
+  if (!cfg.secretKey) return null;
+  const url = row.provider_id
+    ? LENCO_API + '/collections/' + encodeURIComponent(row.provider_id)
+    : LENCO_API + '/collections/status/' + encodeURIComponent(row.reference);
+  const r = await fetch(url, { signal: AbortSignal.timeout(10000), headers: { Authorization: 'Bearer ' + cfg.secretKey } });
+  const j = await r.json().catch(() => ({}));
+  return (j && j.data) || null;
+}
+/* State only ever moves pending -> successful|failed, and only after an
+   authenticated provider re-verification whose amount/currency/reference
+   match our record. A successful donation is never downgraded. */
+async function refreshDonation(env, cfg, row){
+  if (!row || row.status !== 'pending') return row ? row.status : 'unknown';
+  let d = null;
+  try{ d = await lencoVerify(env, cfg, row); }catch{ return row.status; }
+  if (!d) return row.status;
+  const amtOk = d.amount === undefined || Math.abs(Number(d.amount) - Number(row.amount)) < 0.005;
+  const curOk = !d.currency || String(d.currency).toUpperCase() === String(row.currency || 'ZMW').toUpperCase();
+  const refOk = !d.reference || d.reference === row.reference;
+  const st = String(d.status || '').toLowerCase();
+  if (st === 'successful' && amtOk && curOk && refOk){
+    await env.DB.prepare("UPDATE donations SET status='successful', provider_id=COALESCE(NULLIF(provider_id,''),?) WHERE id=? AND status='pending'")
+      .bind(d.id || row.provider_id || '', row.id).run();
+    return 'successful';
+  }
+  if (st === 'failed' && amtOk && curOk && refOk){
+    await env.DB.prepare("UPDATE donations SET status='failed' WHERE id=? AND status='pending'").bind(row.id).run();
+    return 'failed';
+  }
+  if (st === 'successful') await logAudit(env, 'lenco', 'donation.verify_mismatch', row.reference + ' provider amount/currency/reference mismatch');
+  return row.status;
+}
+/* Webhook signatures: Lenco signs with its signature key (HMAC-SHA512);
+   a saved webhook secret is checked as HMAC-SHA256. Either configured
+   secret verifying is enough; payload status is never trusted. */
+function webhookSignatureOk(cfg, raw, sig){
+  const checks = [];
+  if (cfg.signatureKey) checks.push(createHmac('sha512', cfg.signatureKey).update(raw).digest('hex'));
+  if (cfg.webhookSecret) checks.push(createHmac('sha256', cfg.webhookSecret).update(raw).digest('hex'));
+  if (!checks.length) return null; // no secret configured
+  return checks.some(expected => safeEqual(String(sig || '').toLowerCase(), expected));
+}
+const publicUploadKeyOk = key => /^(site|partners)\/[A-Za-z0-9._-]+\.(png|jpe?g|webp|gif)$/i.test(String(key || ''));
+const stripSecretSettings = rows => (rows || []).filter(r => r.k !== 'lenco_config_enc');
+async function ensureDonationColumns(env){
+  try{
+    const info = await env.DB.prepare('PRAGMA table_info(donations)').all();
+    const cols = new Set((info.results || []).map(r => r.name));
+    if (!cols.has('provider_id')) await env.DB.prepare("ALTER TABLE donations ADD COLUMN provider_id TEXT DEFAULT ''").run();
+    if (!cols.has('operator')) await env.DB.prepare("ALTER TABLE donations ADD COLUMN operator TEXT DEFAULT ''").run();
+  }catch(e){ console.error('donation columns guard', e && e.message || e); }
+}
+async function notifyDonation(env, ctx, don, status){
+  // Best-effort email only when Resend is actually configured; never faked.
+  if (!env.RESEND_API_KEY || !ctx || !ctx.waitUntil) return;
+  const from = env.EMAIL_FROM || 'Kindline Care Foundation <info@kindlinecare.org>';
+  const send = (to, subject, text) => fetch('https://api.resend.com/emails', {
+    method: 'POST', signal: AbortSignal.timeout(8000),
+    headers: { Authorization: 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from, to, subject, text }),
+  }).catch(() => {});
+  ctx.waitUntil((async () => {
+    if (status === 'successful' && don.donor_email)
+      await send(don.donor_email, 'Thank you for your gift to Kindline Care Foundation',
+        `Thank you, ${don.donor_name || 'friend'}.\n\nYour gift of ${don.currency} ${Number(don.amount).toFixed(2)} (reference ${don.reference}) has been received. Restoring dignity. Creating opportunity.\n\nKindline Care Foundation`);
+    const adminTo = env.ADMIN_EMAIL || 'admin@kindlinecare.org';
+    await send(adminTo, `Kindline donation ${status}: ${don.reference}`,
+      `Donation ${don.reference}: ${don.currency} ${Number(don.amount).toFixed(2)} from ${don.donor_name} <${don.donor_email}> is now ${status}. See Admin -> Donations.`);
+  })());
 }
 async function imageFor(env, slot){
   const row = await env.DB.prepare('SELECT url FROM images WHERE slot=?').bind(slot).first();
@@ -669,7 +824,7 @@ async function homePage(env, s){
   <h2 style="margin-top:16px">My care. Your care.<br>Our care.</h2>
   <p>Volunteer, partner, or give — every act of care helps a child learn and a widow rebuild with dignity.</p>
   <div class="row"><a class="btn white" href="/get-involved">Get involved ${icon('arrow')}</a><a class="btn alt" href="/volunteer" style="color:#fff!important;box-shadow:inset 0 0 0 2px rgba(255,255,255,.75)">Volunteer</a></div></div>
-  <div class="newsCard rv"><h3>Stay in the loop</h3><p class="mut" style="margin:0">Occasional updates from the Foundation. No spam, unsubscribe anytime.</p>
+  <div class="newsCard rv"><h3>Stay in the loop</h3><p class="mut" style="margin:0">Occasional updates from the Foundation. No spam, <a href="/unsubscribe">unsubscribe anytime</a>.</p>
   <form class="subForm" method="post" action="/subscribe">${honeypot}<input type="email" name="email" required placeholder="Your email address" aria-label="Email address" autocomplete="email"><button class="btn blue" type="submit">Subscribe</button></form>
   <p class="formNote">We use your email only to send updates you asked for. See our <a href="/privacy">Privacy Notice</a> and <a href="/cookies">Cookie Notice</a>.</p></div>
   </div></section>`;
@@ -739,12 +894,16 @@ async function simplePage(env,s,path){
     return layout(env,s,{title:vol?'Volunteer':'Get Involved',path,body});
   }
   if(path==='/donate'){
+    const cfg = await lencoConfig(env);
+    const live = cfg.mode === 'live';
     const presets=[10,20,30,50,100,500];
     const body = pagehead('Donate','Your Gift, Their Future','Every kwacha helps a child access education and empowers a widow to rebuild her life with dignity, hope, and independence.') + `
     <section><div class="wrap split" style="align-items:start"><div class="rv">
     <div class="eyebrow">Give today</div><h2 class="sec">Every amount <em>helps</em></h2>
     <p class="lead">Small notes, big change — give in kwacha or any currency. K500 could provide school supplies for one child; K1,000 could support skills training; K1,500 could fund a business starter kit for a widow.</p>
-    <div class="notice"><strong>Online giving is in demo mode</strong> while the Foundation completes its payment setup — the form below records a demo pledge and <strong>no money moves</strong>. To give today, use the bank transfer details.</div>
+    ${live
+      ? `<div class="ok"><strong>Online giving is live.</strong> Give by Zambian mobile money (MTN, Airtel or Zamtel) — you approve the prompt on your own phone, and we never see your PIN. Bank transfer is also available below.</div>`
+      : `<div class="notice"><strong>Online giving is in demo mode</strong> while the Foundation completes its payment setup — the form below records a demo pledge and <strong>no money moves</strong>. To give today, use the bank transfer details.</div>`}
     <h3 style="margin:36px 0 16px;font-family:var(--serif);font-weight:400;font-size:26px">Bank transfer <span class="badge">LIVE</span></h3>
     <div class="bankCard">
     <div class="k">Account Name</div><div class="v">${esc(s.bank_account_name)}</div>
@@ -754,17 +913,17 @@ async function simplePage(env,s,path){
     <div class="k">Swift Code</div><div class="v" style="margin-bottom:0">${esc(s.bank_swift)}</div></div>
     </div>
     <form method="post" action="/donate" class="formCard rv" id="donateForm">${honeypot}
-    <h3>Give online <span class="badge demo">DEMO</span></h3>
+    <h3>Give online ${live ? '<span class="badge">LIVE</span>' : '<span class="badge demo">DEMO</span>'}</h3>
     <label>Choose an amount (ZMW)</label>
     <div class="presets">${presets.map(a=>`<button type="button" data-amt="${a}">K${a}</button>`).join('')}</div>
     <div class="field"><label>Amount</label><input name="amount" id="amount" type="number" min="1" max="1000000" step="0.01" required placeholder="e.g. 50"></div>
-    <div class="field"><label>Currency</label><select name="currency"><option>ZMW</option><option>USD</option><option>GBP</option><option>EUR</option><option>ZAR</option></select></div>
+    <div class="field"><label>Currency</label><select name="currency">${live ? '<option>ZMW</option>' : '<option>ZMW</option><option>USD</option><option>GBP</option><option>EUR</option><option>ZAR</option>'}</select>${live ? '<p class="small mut">Mobile-money giving is in Zambian kwacha (ZMW). For other currencies, please use bank transfer.</p>' : ''}</div>
     <div class="field"><label>Your name</label><input name="name" required></div>
     <div class="field"><label>Email</label><input name="email" type="email" required></div>
-    <div class="field"><label>Phone (mobile money)</label><input name="phone" placeholder="+260 ..."></div>
+    <div class="field"><label>Phone (mobile money)${live ? '' : ' — optional in demo mode'}</label><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="0976 000 000" ${live ? 'required' : ''}>${live ? '<p class="small mut">MTN, Airtel or Zamtel. Your name, number and amount are shared with Lenco and your operator to request your approval; we never see your PIN.</p>' : ''}</div>
     <input type="hidden" name="idempotency" id="idem">
-    <button class="btn" type="submit" style="width:100%;justify-content:center">Give (demo)</button>
-    <p class="small mut">${esc(s.donate_note)}</p>
+    <button class="btn" type="submit" style="width:100%;justify-content:center">${live ? 'Give by mobile money' : 'Give (demo)'}</button>
+    <p class="small mut">${esc(live && /demo/i.test(s.donate_note) ? 'Every amount helps. Approve the mobile-money prompt on your phone to complete your gift — nothing is taken without that approval. Bank transfer details are also available on this page.' : (!live && !/demo/i.test(s.donate_note) ? s.donate_note + ' Online giving is currently in demo mode — no money moves through this form yet.' : s.donate_note))}</p>
     <p class="formNote">Please read our <a href="/donations-policy">Donations &amp; Refunds Policy</a> before giving. Your details are handled under our <a href="/privacy">Privacy Notice</a> — donors are never auto-subscribed to the newsletter.</p></form></div></section>
 `;
     return layout(env,s,{title:'Donate',path,body});
@@ -789,7 +948,7 @@ async function simplePage(env,s,path){
   return null;
 }
 
-const ADMIN_NAV = [['/admin','Dashboard','grid'],['/admin/content','Site Content','file'],['/admin/legal','Legal Policies','shield'],['/admin/programmes','Programmes','book'],['/admin/news','News','spark'],['/admin/partners','Partners','users'],['/admin/impact','Impact','heart'],['/admin/images','Images','img'],['/admin/submissions','Submissions','inbox'],['/admin/donations','Donations','money'],['/admin/subscribers','Subscribers','mail'],['/admin/users','Admins','lock'],['/admin/account','Account Settings','shield'],['/admin/export','Export','arrow']];
+const ADMIN_NAV = [['/admin','Dashboard','grid'],['/admin/content','Site Content','file'],['/admin/legal','Legal Policies','shield'],['/admin/programmes','Programmes','book'],['/admin/news','News','spark'],['/admin/partners','Partners','users'],['/admin/impact','Impact','heart'],['/admin/images','Images','img'],['/admin/submissions','Submissions','inbox'],['/admin/donations','Donations','money'],['/admin/payments','Payment settings','money'],['/admin/subscribers','Subscribers','mail'],['/admin/users','Admins','lock'],['/admin/account','Account Settings','shield'],['/admin/export','Export','arrow']];
 function adminLayout(s, session, title, body, path='/admin'){
   const nav = ADMIN_NAV.map(([h,l,ic])=>`<a href="${h}"${path===h||(h!=='/admin'&&path.startsWith(h+'/'))?' aria-current="page"':''}>${icon(ic)}${l}</a>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -939,13 +1098,47 @@ async function adminPage(env, s, session, path, url){
     return adminLayout(s,session,'Submissions & Volunteers',body,path);
   }
   if(path==='/admin/donations'){
+    const cfg = await lencoConfig(env);
     const rows = await env.DB.prepare('SELECT * FROM donations ORDER BY created_at DESC LIMIT 200').all();
-    const body = msg + `<p class="mut">Demo donations are labelled and excluded from real totals. Live giving starts once Lenco keys are set as Worker secrets.</p>
-    <div class="tableWrap"><table><tr><th>When</th><th>Reference</th><th>Donor</th><th>Amount</th><th>Status</th></tr>
-    ${(rows.results||[]).map(d=>`<tr><td>${fmtDate(d.created_at)}</td><td>${esc(d.reference)}</td>
+    const body = msg + (cfg.mode==='live'
+      ? `<p class="mut">Online giving is <strong>live</strong> via Lenco mobile money. Pending gifts confirm when the donor approves the prompt on their phone (webhook + provider re-verification); use Refresh to re-check a pending gift now. Demo gifts are labelled and excluded from real totals.</p>`
+      : `<p class="mut">Online giving is in <strong>demo mode</strong> — demo pledges move no money and are excluded from real totals. Add the Foundation's Lenco keys in <a href="/admin/payments">Payment settings</a>, test the connection, then switch to Live. Bank transfer is live.</p>`)
+    + `<div class="tableWrap"><table><tr><th>When</th><th>Reference</th><th>Donor</th><th>Amount</th><th>Status</th><th></th></tr>
+    ${(rows.results||[]).map(d=>`<tr><td>${fmtDate(d.created_at)}</td><td>${esc(d.reference)}${d.operator?`<br><span class="mut small">${esc(d.operator)}</span>`:''}</td>
     <td><strong>${esc(d.donor_name)}</strong><br>${esc(d.donor_email)}<br>${esc(d.donor_phone)}</td>
-    <td>${esc(d.currency)} ${esc(d.amount)}</td><td><span class="badge ${d.status==='demo'?'demo':''}">${esc(d.status)}</span></td></tr>`).join('')||'<tr><td colspan="5">None yet.</td></tr>'}</table></div>`;
+    <td>${esc(d.currency)} ${esc(d.amount)}</td><td><span class="badge ${d.status==='demo'?'demo':''}">${esc(d.status)}</span></td>
+    <td>${d.status==='pending'?`<form method="post" action="/admin/donations/refresh">${csrfField(env,session)}<input type="hidden" name="reference" value="${esc(d.reference)}"><button class="linkBtn">Refresh</button></form>`:''}</td></tr>`).join('')||'<tr><td colspan="6">None yet.</td></tr>'}</table></div>`;
     return adminLayout(s,session,'Donations',body,path);
+  }
+  if(path==='/admin/payments'){
+    const cfg = await lencoConfig(env);
+    const err = url.searchParams.get('err') || '';
+    const test = cfg.lastTest ? `<p class="small mut">Last connection test: ${cfg.lastTest.ok?'passed':'failed'} · ${esc(fmtDateTime(cfg.lastTest.at))} — ${esc(cfg.lastTest.message||'')}</p>` : '';
+    const body = msg + (err ? `<div class="notice" role="alert" style="margin-bottom:20px">${esc(err)}</div>` : '')
+    + `<p class="lead">Lenco mobile-money donations. Keys are encrypted on the server and take effect immediately — <strong>no redeploy needed</strong>.</p>
+    <div class="${cfg.mode==='live'?'ok':'notice'}" style="margin-bottom:20px">Online giving is currently <strong>${cfg.mode==='live'?'LIVE':'in DEMO mode (no money moves)'}</strong>${cfg.updatedAt?` · settings last saved ${esc(fmtDateTime(cfg.updatedAt))}${cfg.updatedBy?' by '+esc(cfg.updatedBy):''}`:''}.</div>
+    <form method="post" action="/admin/payments/save" class="formCard">${csrfField(env,session)}
+    <h3 style="margin-top:0">Lenco keys</h3>
+    <p class="mut">Paste keys from the Foundation's own Lenco dashboard (Developers / API keys). Leave a field blank to keep its current value. Keys are never shown again after saving — only the last 4 characters. Never send secret keys by WhatsApp or email; paste them only here.</p>
+    <div class="field"><label>Lenco public key — currently ${esc(maskKey(cfg.publicKey))}</label><input name="public_key" type="password" autocomplete="off" maxlength="512" placeholder="${esc(maskKey(cfg.publicKey))}"></div>
+    <div class="field"><label>Lenco secret key — currently ${esc(maskKey(cfg.secretKey))}</label><input name="secret_key" type="password" autocomplete="off" maxlength="512" placeholder="${esc(maskKey(cfg.secretKey))}"></div>
+    <div class="field"><label>Lenco signature key (for webhook verification) — currently ${esc(maskKey(cfg.signatureKey))}</label><input name="signature_key" type="password" autocomplete="off" maxlength="512" placeholder="${esc(maskKey(cfg.signatureKey))}"></div>
+    <div class="field"><label>Webhook secret (only if Lenco gives you one) — currently ${esc(maskKey(cfg.webhookSecret))}</label><input name="webhook_secret" type="password" autocomplete="off" maxlength="512" placeholder="${esc(maskKey(cfg.webhookSecret))}"></div>
+    <div class="field"><label>Mode</label><select name="mode">
+      <option value="demo" ${cfg.mode!=='live'?'selected':''}>Demo — record pledges, move no money</option>
+      <option value="live" ${cfg.mode==='live'?'selected':''}>Live — take real mobile-money donations</option></select>
+    <p class="small mut">Recommended: save keys in Demo, run Test connection, then switch to Live and make one small test donation.</p></div>
+    <button class="btn" type="submit">Save payment settings</button></form>
+    <div class="formCard" style="margin-top:24px"><h3 style="margin-top:0">Test connection</h3>
+    <p class="mut">Checks the saved secret key against Lenco without moving money. “Connected” means the key was accepted. A rejection (401/403) means the wrong key, the wrong environment (test vs live), or this server's IP is not whitelisted in Lenco.</p>
+    ${test}
+    <form method="post" action="/admin/payments/test">${csrfField(env,session)}<button class="btn blue" type="submit">Test connection to Lenco</button></form>
+    <p class="small mut" style="margin-top:16px">Webhook URL for the Lenco dashboard: <strong>https://kindlinecare.org/webhooks/lenco</strong></p>
+    <p class="small mut"><strong>IP whitelisting:</strong> this site runs on Cloudflare Workers, which use shared, changing egress IP addresses — there is no single fixed IP to whitelist. If Lenco requires IP whitelisting, contact Lenco and Zipangile support (support@zipangile.tech) before switching to Live; do not keep retrying a rejected test.</p></div>
+    <div class="formCard" style="margin-top:24px"><h3 style="margin-top:0">Remove keys</h3>
+    <p class="mut">Removes the saved Lenco keys and returns online giving to demo mode immediately.</p>
+    <form method="post" action="/admin/payments/clear" data-confirm="Remove saved Lenco keys and return to demo mode?">${csrfField(env,session)}<button class="dangerBtn" type="submit">Remove saved keys (back to demo)</button></form></div>`;
+    return adminLayout(s,session,'Payment settings',body,path);
   }
   if(path==='/admin/subscribers'){
     const rows = await env.DB.prepare('SELECT * FROM subscribers ORDER BY created_at DESC LIMIT 500').all();
@@ -1181,29 +1374,33 @@ export default {
       if(path==='/api/health' || path==='/status'){
         let dbOk = true;
         try{ await env.DB.prepare('SELECT 1 AS ok').first(); }catch{ dbOk = false; }
-        if(path==='/api/health') return json({ok:dbOk,version:VERSION,env:env.APP_ENV||'production',donations:env.LENCO_SECRET_KEY?'live':'demo',db:dbOk?'ok':'error'}, dbOk?200:503);
+        const donationsMode = dbOk ? (await lencoConfig(env)).mode : 'demo';
+        if(path==='/api/health') return json({ok:dbOk,version:VERSION,env:env.APP_ENV||'production',donations:donationsMode,db:dbOk?'ok':'error'}, dbOk?200:503);
         const body = pagehead('Status','Site status','Live health of kindlinecare.org.') + `<section><div class="wrap" style="max-width:760px">
         <div class="${dbOk?'ok':'notice'}">${successTick}<p style="text-align:center;margin:8px 0 0"><strong>${dbOk?'All systems operational':'Database check failed'}</strong></p></div>
         <div class="tableWrap" style="margin-top:26px"><table>
         <tr><th>Version</th><td>${VERSION}</td></tr>
         <tr><th>Environment</th><td>${esc(env.APP_ENV||'production')}</td></tr>
         <tr><th>Database</th><td>${dbOk?'OK':'Unavailable'}</td></tr>
-        <tr><th>Online donations</th><td>${env.LENCO_SECRET_KEY?'Live':'Demo mode (bank transfer live)'}</td></tr>
+        <tr><th>Online donations</th><td>${donationsMode==='live'?'Live via Lenco mobile money':'Demo mode (bank transfer live)'}</td></tr>
         <tr><th>Checked</th><td>${fmtDate(now())}</td></tr>
         </table></div><p><a class="btn" href="/">Back home</a></p></div></section>`;
         return html(layout(env,{...SEED_SETTINGS},{title:'Status',path,body,noindex:true}), dbOk?200:503);
       }
-      if(path==='/robots.txt') return new Response('User-agent: *\nAllow: /\nDisallow: /admin\nSitemap: https://kindlinecare.org/sitemap.xml\n',{headers:{'content-type':'text/plain','cache-control':'public, max-age=86400, stale-while-revalidate=604800',...SEC_HEADERS}});
+      if(path==='/favicon.ico') return redirect('/logo-mark-128.png');
+      if(path==='/robots.txt') return new Response('User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nDisallow: /uploads/\nDisallow: /webhooks/\nSitemap: https://kindlinecare.org/sitemap.xml\n',{headers:{'content-type':'text/plain','cache-control':'public, max-age=86400, stale-while-revalidate=604800',...SEC_HEADERS}});
       if(path==='/sitemap.xml'){
         await ensureSeed(env);
         const [progs,news,policies] = await Promise.all([
-          env.DB.prepare('SELECT slug FROM programmes WHERE active=1').all(),
-          env.DB.prepare('SELECT slug FROM news WHERE published=1').all(),
-          env.DB.prepare("SELECT slug FROM legal_policies WHERE status='published' ORDER BY sort").all()]);
-        const urls = ['/','/about','/programmes','/impact','/partners','/news','/get-involved','/volunteer','/donate','/contact','/legal','/status',
-          ...(policies.results||[]).map(p=>'/'+p.slug),
-          ...(progs.results||[]).map(p=>'/programmes/'+p.slug), ...(news.results||[]).map(n=>'/news/'+n.slug)];
-        return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(u=>`<url><loc>https://kindlinecare.org${u}</loc></url>`).join('')}</urlset>`,
+          env.DB.prepare('SELECT slug,updated_at FROM programmes WHERE active=1').all(),
+          env.DB.prepare('SELECT slug,created_at FROM news WHERE published=1').all(),
+          env.DB.prepare("SELECT slug,updated_at FROM legal_policies WHERE status='published' ORDER BY sort").all()]);
+        const lm = d => { const v=String(d||'').slice(0,10); return /^\d{4}-\d{2}-\d{2}$/.test(v) ? `<lastmod>${v}</lastmod>` : ''; };
+        const entries = ['/','/about','/programmes','/impact','/partners','/news','/get-involved','/volunteer','/donate','/contact','/legal'].map(u=>[u,''])
+          .concat((policies.results||[]).map(p=>['/'+p.slug,p.updated_at]),
+                  (progs.results||[]).map(p=>['/programmes/'+p.slug,p.updated_at]),
+                  (news.results||[]).map(n=>['/news/'+n.slug,n.created_at]));
+        return new Response(`<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries.map(([u,d])=>`<url><loc>https://kindlinecare.org${u}</loc>${lm(d)}</url>`).join('')}</urlset>`,
           {headers:{'content-type':'application/xml','cache-control':'public, max-age=300, stale-while-revalidate=3600',...SEC_HEADERS}});
       }
       if((req.method==='GET'||req.method==='HEAD') && !path.startsWith('/uploads/') && /\.(?:css|js|png|jpe?g|webp|gif|svg|ico|woff2?|webmanifest|txt)$/i.test(path)){
@@ -1218,31 +1415,80 @@ export default {
         return new Response(asset.body,{status:asset.status,headers});
       }
       if(path.startsWith('/uploads/')){
-        const obj = await env.UPLOADS.get(path.slice('/uploads/'.length));
+        let key = '';
+        try{ key = decodeURIComponent(path.slice('/uploads/'.length)); }catch{ key = ''; }
+        // Only admin-uploaded public images are served. Nightly backups
+        // (backups/...) and any other R2 prefix are private: 404, always.
+        if(!publicUploadKeyOk(key)) return new Response('Not found',{status:404,headers:{'cache-control':'no-store',...SEC_HEADERS}});
+        const obj = await env.UPLOADS.get(key);
         if(!obj) return new Response('Not found',{status:404,headers:{'cache-control':'no-store',...SEC_HEADERS}});
         return new Response(obj.body,{headers:{'content-type':obj.httpMetadata?.contentType||'application/octet-stream','cache-control':'public, max-age=31536000, immutable',...SEC_HEADERS,'content-security-policy':"default-src 'none'; sandbox"}});
       }
-      // Lenco webhook: HMAC verified, idempotent by reference
-      if(path==='/webhooks/lenco' && req.method==='POST'){
+      // Lenco webhook (+ alias): signature-verified when a signature key or
+      // webhook secret is configured; payload status is NEVER trusted — it
+      // only triggers an authenticated provider re-verification.
+      if((path==='/webhooks/lenco' || path==='/api/lenco/webhook') && req.method==='POST'){
         const retry = rateLimit(req,'webhook',120,60000);
         if(retry) return tooMany(retry,true);
         const raw = await req.text();
-        if(!env.LENCO_WEBHOOK_SECRET) return json({ok:false,error:'webhook not configured'},501);
+        await ensureSeed(env);
+        const cfg = await lencoConfig(env);
         const sig = req.headers.get('x-lenco-signature') || '';
-        const expect = createHmac('sha256', env.LENCO_WEBHOOK_SECRET).update(raw).digest('hex');
-        if(!safeEqual(sig, expect)) return json({ok:false,error:'bad signature'},401);
-        let data={}; try{ data=JSON.parse(raw); }catch{ return json({ok:false},400); }
+        const sigOk = webhookSignatureOk(cfg, raw, sig);
+        if(sigOk === null && !cfg.secretKey) return json({ok:false,error:'webhook not configured'},501);
+        if(sigOk === false){
+          await logAudit(env,'lenco','webhook.rejected','bad signature');
+          return json({ok:false,error:'bad signature'},401);
+        }
+        let data={}; try{ data=JSON.parse(raw); }catch{ return json({ok:false,error:'invalid json'},400); }
         const ref = data.reference || data.data?.reference;
-        const rawStatus = String(data.status || data.data?.status || '').toLowerCase();
-        const KNOWN = {successful:'successful',success:'successful',failed:'failed',failure:'failed',pending:'pending',processing:'pending',cancelled:'cancelled',canceled:'cancelled',reversed:'reversed'};
-        if(!ref || !KNOWN[rawStatus]) return json({ok:true,ignored:true});
-        await env.DB.prepare('UPDATE donations SET status=? WHERE reference=?').bind(KNOWN[rawStatus], ref).run();
+        await logAudit(env,'lenco','webhook.received',String(ref||'').slice(0,80));
+        if(ref){
+          const row = await env.DB.prepare('SELECT * FROM donations WHERE reference=?').bind(ref).first();
+          if(row){
+            const before = row.status;
+            const after = await refreshDonation(env, cfg, row);
+            if(after !== before) notifyDonation(env, ctx, row, after);
+          }
+        }
         return json({ok:true});
+      }
+      // Donation status refresh (donor thank-you page + manual checks).
+      const donStatus = path.match(/^\/api\/donate\/([A-Za-z0-9-]+)\/status$/);
+      if(donStatus && req.method==='GET'){
+        const retry = rateLimit(req,'donate-status',60,60000);
+        if(retry) return tooMany(retry,true);
+        await ensureSeed(env);
+        const row = await env.DB.prepare('SELECT * FROM donations WHERE reference=?').bind(donStatus[1]).first();
+        if(!row) return json({ok:false,error:'not found'},404);
+        const cfg = await lencoConfig(env);
+        const before = row.status;
+        const status = await refreshDonation(env, cfg, row);
+        if(status !== before) notifyDonation(env, ctx, row, status);
+        return json({ok:true,reference:row.reference,status,amount:Number(row.amount),currency:row.currency});
       }
 
       await ensureSeed(env);
       const s = await settings(env);
 
+      if(path==='/unsubscribe'){
+        const emailQ = (url.searchParams.get('email')||'').toLowerCase();
+        const tokenQ = url.searchParams.get('token')||'';
+        if(req.method==='GET' && emailQ && tokenQ && safeEqual(tokenQ, sign(env,'unsub:'+emailQ).slice(0,32))){
+          await env.DB.prepare("UPDATE subscribers SET status='unsubscribed' WHERE email=?").bind(emailQ).run();
+          return html(layout(env,s,{title:'Unsubscribed',path,body:pagehead('Newsletter','You are unsubscribed','You will no longer receive Kindline Care Foundation updates. Thank you for your support.')+`<section><div class="wrap" data-toast="You are unsubscribed.">${successTick}<p style="text-align:center"><a class="btn" href="/">Back home</a></p></div></section>`}));
+        }
+        if(req.method==='POST'){
+          if(!originOk(req)) return html(layout(env,s,{title:'Blocked',path,body:pagehead('Security','Request blocked','Cross-site form submissions are not accepted.')}),403);
+          const retry = rateLimit(req,'unsubscribe',10,60000);
+          if(retry) return tooMany(retry);
+          const form = await req.formData();
+          const email = String(form.get('email')||'').trim().toLowerCase();
+          if(EMAIL_RE.test(email)) await env.DB.prepare("UPDATE subscribers SET status='unsubscribed' WHERE email=?").bind(email).run();
+          return html(layout(env,s,{title:'Unsubscribed',path,body:pagehead('Newsletter','You are unsubscribed','If that address was subscribed, it has been removed. Thank you for your support.')+`<section><div class="wrap" data-clear-form="/unsubscribe" data-toast="You are unsubscribed.">${successTick}<p style="text-align:center"><a class="btn" href="/">Back home</a></p></div></section>`}));
+        }
+        return html(layout(env,s,{title:'Unsubscribe',path,noindex:true,body:pagehead('Newsletter','Unsubscribe','Enter the email address you subscribed with and we will remove it.')+`<section><div class="wrap" style="max-width:560px"><form method="post" action="/unsubscribe" class="formCard">${honeypot}<div class="field"><label>Email address</label><input name="email" type="email" required autocomplete="email"></div><button class="btn" type="submit">Unsubscribe</button><p class="formNote">Donors are never auto-subscribed. See our <a href="/privacy">Privacy Notice</a>.</p></form></div></section>`}));
+      }
       if(req.method==='POST' && ['/contact','/volunteer','/subscribe','/donate'].includes(path)){
         if(!originOk(req)) return html(layout(env,s,{title:'Blocked',path,body:pagehead('Security','Request blocked','Cross-site form submissions are not accepted.')}),403);
         const bucket = path==='/subscribe' ? 'subscribe' : path==='/donate' ? 'donate' : 'forms';
@@ -1258,22 +1504,51 @@ export default {
           return html(layout(env,s,{title:'Subscribed',path,body:pagehead('Newsletter','You are subscribed','Thank you — updates from Kindline Care Foundation will land in your inbox.')+`<section><div class="wrap" data-clear-form="/subscribe" data-toast="You are subscribed — thank you.">${successTick}<p style="text-align:center"><a class="btn" href="/">Back home</a></p></div></section>`}));
         }
         if(path==='/donate'){
+          const cfg = await lencoConfig(env);
+          const live = cfg.mode === 'live';
           const amount = Math.round(Number(g('amount'))*100)/100;
           const currency = (g('currency')||'ZMW').toUpperCase();
           const email = g('email').toLowerCase();
+          const phone = g('phone');
+          const operator = operatorOf(phone);
+          const badForm = msg => html(layout(env,s,{title:'Donate',path,body:pagehead('Donate','Please check the form',msg)+`<section><div class="wrap"><p><a class="btn" href="/donate">Back to Donate</a></p></div></section>`}),400);
           if(!bot && (!isFinite(amount) || amount<=0 || amount>1000000 || !['ZMW','USD','GBP','EUR','ZAR'].includes(currency) || !g('name') || !EMAIL_RE.test(email)))
-            return html(layout(env,s,{title:'Donate',path,body:pagehead('Donate','Please check the form','A name, valid email, supported currency and an amount above zero (maximum 1,000,000) are required.')}),400);
+            return badForm('A name, valid email, supported currency and an amount above zero (maximum 1,000,000) are required.');
+          if(!bot && live && currency !== 'ZMW')
+            return badForm('Mobile-money giving is in Zambian kwacha (ZMW) only. For other currencies, please use the bank transfer details on the Donate page.');
+          if(!bot && live && (!validZmPhone(phone) || !operator))
+            return badForm('A valid Zambian mobile-money number (MTN 096/076, Airtel 097/077 or Zamtel 095/075) is required for live giving — the approval prompt is sent to that phone.');
           const idem = g('idempotency') || null;
           if(!bot && idem && !/^[A-Za-z0-9._-]{8,128}$/.test(idem))
-            return html(layout(env,s,{title:'Donate',path,body:pagehead('Donate','Please check the form','Invalid submission reference — please reload the Donate page and try again.')}),400);
-          const existing = (!bot && idem) ? await env.DB.prepare('SELECT reference,amount,currency,donor_email FROM donations WHERE idempotency_key=?').bind(idem).first() : null;
+            return badForm('Invalid submission reference — please reload the Donate page and try again.');
+          const existing = (!bot && idem) ? await env.DB.prepare('SELECT * FROM donations WHERE idempotency_key=?').bind(idem).first() : null;
           if(existing && (Math.round(Number(existing.amount)*100)/100 !== amount || String(existing.currency).toUpperCase() !== currency || String(existing.donor_email).toLowerCase() !== email))
             return html(layout(env,s,{title:'Donate',path,body:pagehead('Donate','Duplicate submission','This submission reference was already used with different details. Please reload the Donate page to make a new gift.')}),409);
           const reference = existing?.reference || 'KC-'+Date.now().toString(36).toUpperCase()+'-'+randomBytes(4).toString('hex').toUpperCase();
-          if(!bot && !existing) await env.DB.prepare('INSERT INTO donations(reference,donor_name,donor_email,donor_phone,amount,currency,status,gateway,idempotency_key) VALUES(?,?,?,?,?,?,?,?,?)')
-            .bind(reference,g('name'),email,g('phone'),amount,currency, env.LENCO_SECRET_KEY?'pending':'demo', env.LENCO_SECRET_KEY?'lenco':'demo', idem).run();
-          const demo = !env.LENCO_SECRET_KEY;
-          return html(layout(env,s,{title:'Thank you',path,body:pagehead('Donate','Thank you for your care',demo?'Your demo pledge was recorded — no money moved. To give today, please use the bank transfer details on the Donate page.':'Your donation was recorded as pending confirmation.')+`<section><div class="wrap" data-clear-form="/donate" data-toast="Thank you for your care.">${successTick}<div class="ok">Reference: <strong>${esc(reference)}</strong> · ${esc(currency)} ${esc(amount.toFixed(2))} ${demo?'<span class="badge demo">DEMO</span>':''}</div><p style="margin-top:20px"><a class="btn" href="/donate">Back to Donate</a></p></div></section>`}));
+          if(!bot && !existing){
+            await env.DB.prepare('INSERT INTO donations(reference,donor_name,donor_email,donor_phone,amount,currency,status,gateway,idempotency_key,operator) VALUES(?,?,?,?,?,?,?,?,?,?)')
+              .bind(reference,g('name'),email,phone,amount,currency, live?'pending':'demo', live?'lenco':'demo', idem, live?operator:'').run();
+            if(live){
+              try{
+                const r = await lencoCollect(env, cfg, {amount, reference, phone, operator});
+                if(r.provider_id) await env.DB.prepare('UPDATE donations SET provider_id=? WHERE reference=?').bind(r.provider_id, reference).run();
+                await logAudit(env,'donor','donation.collect_started',reference+' '+operator+' ZMW '+amount.toFixed(2));
+              }catch(e){
+                await env.DB.prepare("UPDATE donations SET status='failed' WHERE reference=? AND status='pending'").bind(reference).run();
+                await logAudit(env,'donor','donation.collect_failed',reference+' '+String(e&&e.message||e).slice(0,160));
+                return html(layout(env,s,{title:'Donate',path,body:pagehead('Donate','We could not start that payment','The mobile-money request could not be started, so no approval prompt was sent and nothing was charged. Please check the number and try again, or use the bank transfer details on the Donate page.')+`<section><div class="wrap"><div class="notice">Reference: <strong>${esc(reference)}</strong> · ZMW ${esc(amount.toFixed(2))}</div><p style="margin-top:20px"><a class="btn" href="/donate">Back to Donate</a></p></div></section>`}),502);
+              }
+            }
+          }
+          const demo = existing ? existing.status==='demo' : !live;
+          const pending = existing ? existing.status==='pending' : live;
+          return html(layout(env,s,{title:'Thank you',path,body:pagehead('Donate','Thank you for your care',
+            demo ? 'Your demo pledge was recorded — no money moved. To give today, please use the bank transfer details on the Donate page.'
+                 : 'Approve the mobile-money prompt on your phone to complete your gift. Check the amount before approving — nothing is taken without your approval.')
+            +`<section><div class="wrap" data-clear-form="/donate" data-toast="Thank you for your care." ${pending?`data-donate-ref="${esc(reference)}"`:''}>${successTick}
+            <div class="ok">Reference: <strong>${esc(reference)}</strong> · ${esc(currency)} ${esc(amount.toFixed(2))} ${demo?'<span class="badge demo">DEMO</span>':pending?'<span class="badge">PENDING APPROVAL</span>':''}</div>
+            ${pending?`<p class="mut" data-donate-status>Waiting for your approval on your phone… this page checks automatically. You can also keep your reference and contact us if the prompt does not arrive.</p>`:''}
+            <p style="margin-top:20px"><a class="btn" href="/donate">Back to Donate</a></p></div></section>`}));
         }
         const type = path==='/volunteer' ? 'volunteer' : 'contact';
         if(!bot && (!g('name') || !EMAIL_RE.test(g('email'))))
@@ -1326,7 +1601,7 @@ export default {
         if(path==='/admin/export' && req.method==='GET'){
           const tables=['settings','programmes','news','partners','impact_stats','stories','submissions','subscribers','donations','images','legal_policies','legal_policy_versions','audit'];
           const out={exported_at:now(),version:VERSION};
-          for(const t of tables){ const r=await env.DB.prepare(`SELECT * FROM ${t}`).all(); out[t]=r.results; }
+          for(const t of tables){ const r=await env.DB.prepare(`SELECT * FROM ${t}`).all(); out[t]= t==='settings' ? stripSecretSettings(r.results) : r.results; }
           return new Response(JSON.stringify(out,null,2),{headers:{'content-type':'application/json','cache-control':'no-store','content-disposition':'attachment; filename="kindline-export.json"',...SEC_HEADERS}});
         }
         if(req.method==='POST'){
@@ -1464,6 +1739,73 @@ export default {
               return done('/admin/images','Image saved.');
             }
             if(path==='/admin/submissions/status'){ await env.DB.prepare('UPDATE submissions SET status=? WHERE id=?').bind(g('status'),g('id')).run(); return done('/admin/submissions','Status saved.'); }
+            if(path==='/admin/donations/refresh'){
+              const row = await env.DB.prepare('SELECT * FROM donations WHERE reference=?').bind(g('reference')).first();
+              if(row){ const cfg = await lencoConfig(env); const after = await refreshDonation(env, cfg, row);
+                return done('/admin/donations', 'Donation '+row.reference+' is '+after+'.'); }
+              return done('/admin/donations','That donation no longer exists.');
+            }
+            if(path.startsWith('/admin/payments/')){
+              const retry = rateLimit(req,'payments-admin',10,15*60000);
+              if(retry) return tooMany(retry);
+              const failPay = msg => redirect('/admin/payments?err='+encodeURIComponent(msg));
+              const cur = (await lencoStored(env)) || {};
+              if(path==='/admin/payments/save'){
+                const fields = {publicKey:g('public_key'), secretKey:g('secret_key'), webhookSecret:g('webhook_secret'), signatureKey:g('signature_key')};
+                for (const v of Object.values(fields)) if (v.length > 512) return failPay('That key looks too long — check you pasted only the key. Nothing was saved.');
+                const next = {
+                  publicKey: fields.publicKey || cur.publicKey || '',
+                  secretKey: fields.secretKey || cur.secretKey || '',
+                  webhookSecret: fields.webhookSecret || cur.webhookSecret || '',
+                  signatureKey: fields.signatureKey || cur.signatureKey || '',
+                  mode: g('mode')==='live' ? 'live' : 'demo',
+                  cleared: false, lastTest: cur.lastTest || null,
+                  updatedAt: now(), updatedBy: session.email,
+                };
+                if(next.mode==='live' && !next.secretKey && !env.LENCO_SECRET_KEY)
+                  return failPay('Live mode needs a Lenco secret key first. Save the key in Demo mode, test the connection, then switch to Live.');
+                let blob;
+                try{ blob = lencoEncrypt(env, next); }
+                catch{ return failPay('Secure key storage is not configured on the server yet — contact Zipangile support. Nothing was saved.'); }
+                await env.DB.prepare("INSERT INTO settings(k,v) VALUES('lenco_config_enc',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(blob).run();
+                settingsCache = null;
+                await logAudit(env, session.email, 'payments.settings_saved',
+                  'mode='+next.mode+' public='+(next.publicKey?'set':'unset')+' secret='+(next.secretKey?'set':'unset')+' webhook='+(next.webhookSecret?'set':'unset')+' signature='+(next.signatureKey?'set':'unset'));
+                return done('/admin/payments', next.mode==='live' ? 'Payment settings saved — online giving is LIVE.' : 'Payment settings saved — online giving is in demo mode.');
+              }
+              if(path==='/admin/payments/clear'){
+                let blob;
+                try{ blob = lencoEncrypt(env, {mode:'demo', cleared:true, publicKey:'', secretKey:'', webhookSecret:'', signatureKey:'', lastTest:null, updatedAt:now(), updatedBy:session.email}); }
+                catch{ return failPay('Secure key storage is not configured on the server yet — contact Zipangile support. Nothing was changed.'); }
+                await env.DB.prepare("INSERT INTO settings(k,v) VALUES('lenco_config_enc',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(blob).run();
+                settingsCache = null;
+                await logAudit(env, session.email, 'payments.settings_cleared', 'saved keys removed; demo mode (env fallback disabled)');
+                return done('/admin/payments','Saved Lenco keys removed — online giving is back in demo mode.');
+              }
+              if(path==='/admin/payments/test'){
+                const cfg = await lencoConfig(env);
+                if(!cfg.secretKey) return failPay('No secret key saved yet — add the Lenco secret key first, then test.');
+                let ok=false, msg='';
+                try{
+                  const r = await fetch(LENCO_API + '/collections/status/KINDLINE-CONNECTION-TEST',
+                    {signal:AbortSignal.timeout(10000), headers:{Authorization:'Bearer '+cfg.secretKey}});
+                  if(r.status===401 || r.status===403) msg='Lenco rejected the key (HTTP '+r.status+') — wrong key, wrong environment (test vs live), or this server IP is not whitelisted in Lenco. Contact Lenco and Zipangile support before switching to Live; do not keep retrying.';
+                  else if(r.status===404){ ok=true; msg='Connected to Lenco — key accepted (test reference not found, as expected). You can switch to Live.'; }
+                  else if(r.ok){ ok=true; msg='Connected to Lenco — key accepted. You can switch to Live.'; }
+                  else msg='Lenco answered HTTP '+r.status+' — try again, and contact support if it persists.';
+                }catch{ msg='Could not reach Lenco — check again in a few minutes.'; }
+                const st = {...cur, lastTest:{ok, message:msg, at:now()}};
+                try{
+                  if(!cur.mode && !cur.secretKey && !cur.cleared) throw new Error('env-only config: do not persist');
+                  const blob = lencoEncrypt(env, st);
+                  await env.DB.prepare("INSERT INTO settings(k,v) VALUES('lenco_config_enc',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(blob).run();
+                  settingsCache = null;
+                }catch{}
+                await logAudit(env, session.email, 'payments.test', (ok?'ok':'failed')+' '+msg.slice(0,160));
+                return ok ? done('/admin/payments', msg) : failPay(msg);
+              }
+              return html('Not found',404);
+            }
             if(path==='/admin/subscribers/toggle'){
               const r=await env.DB.prepare('SELECT status FROM subscribers WHERE id=?').bind(g('id')).first();
               await env.DB.prepare('UPDATE subscribers SET status=? WHERE id=?').bind(r?.status==='active'?'unsubscribed':'active',g('id')).run();
@@ -1582,8 +1924,8 @@ export default {
     await ensureSeed(env);
     const tables=['settings','programmes','news','partners','impact_stats','stories','submissions','subscribers','donations','images','legal_policies','legal_policy_versions','audit'];
     const out={exported_at:now(),version:VERSION};
-    for(const t of tables){ const r=await env.DB.prepare(`SELECT * FROM ${t}`).all(); out[t]=r.results; }
-    await env.UPLOADS.put(`backups/kindline-${now().slice(0,10)}.json`, JSON.stringify(out), {httpMetadata:{contentType:'application/json'}});
+    for(const t of tables){ const r=await env.DB.prepare(`SELECT * FROM ${t}`).all(); out[t]= t==='settings' ? stripSecretSettings(r.results) : r.results; }
+    await env.UPLOADS.put(`backups/kindline-${now().slice(0,10)}-${randomBytes(12).toString('hex')}.json`, JSON.stringify(out), {httpMetadata:{contentType:'application/json'}});
     // Prune backups: keep the newest 14.
     const keys = [];
     let cursor;
@@ -1621,3 +1963,5 @@ function loginForm(email){
   <div class="field"><label for="login-password">Password</label><input id="login-password" name="password" type="password" required autocomplete="current-password" placeholder="Your password"></div>
   <button class="btn" type="submit" style="width:100%">Sign in ${icon('arrow')}</button></form>`;
 }
+
+export const __test = { lencoEncrypt, lencoDecrypt, maskKey, operatorOf, normalizePhone, validZmPhone, webhookSignatureOk, publicUploadKeyOk, stripSecretSettings, refreshDonation, lencoCollect, VERSION };

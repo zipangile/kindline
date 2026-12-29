@@ -1,14 +1,23 @@
-<!-- BEGIN:nextjs-agent-rules -->
-# This is NOT the Next.js you know
+# Kindline — agent instructions
 
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
-<!-- END:nextjs-agent-rules -->
+**Live app = Cloudflare Worker** (`worker/index.js` + `worker/legal-policies.js`, D1 + R2 +
+`public/` assets). `wrangler.preview.toml` = preview, `wrangler.production.toml` =
+production (kindlinecare.org + www custom domains). The legacy Next.js `src/` tree is
+reference only — never deploy it; CI is test-only (`.github/workflows/ci.yml`).
 
-# Deployment and PR Policy
-Every change made should be followed by a deployment in addition to a Pull Request (PR).
-
-## Recent Dashboard Updates
-- **Admin Dashboard:** Updated the Overview page (`src/app/admin/page.tsx`) to include functional links for "Add New Programme" and "View Transactions", improving navigation.
-- **Friend (Donor) Dashboard:** Added a "Navigation & Resources" section to `src/app/dashboard/friend/page.tsx`, providing donors with easy access to Programmes and Impact pages.
-- **Dashboard Redirection:** Modified `src/app/dashboard/page.tsx` to redirect newly signed-in users without a role to `/get-involved` instead of the home page, guiding them towards engagement.
-- **Clerk Integration:** Verified and prepared configuration for live Clerk keys and custom endpoints (`NEXT_PUBLIC_CLERK_FAPI`, `CLERK_API_URL`, `CLERK_JWT_KEY`).
+- Version bumps with every user-facing change: `package.json`, Worker `VERSION`,
+  `public/sw.js` cache + `public/app.js` header, and version assertions in `test/e2e.mjs`.
+- Deploy order: migration (preview D1) → preview deploy → verify health/routes/auth →
+  production migration → production deploy → verify apex+www health + screenshots.
+  Commands are in `README.md`.
+- Payments: Lenco keys live encrypted in D1 via Admin → Payment settings
+  (`lenco_config_enc`, AES-256-GCM, `kindline-lenco-settings-v1:` derivation). Never put
+  real keys in code, env files, logs, exports or backups; the blob is excluded from
+  settings merge/export/backup. Demo is the honest default until the Foundation adds its
+  own live keys and tests. Never use another organisation's keys for Kindline.
+- Backups (`backups/` in R2) are private: `/uploads/*` serves only `site/` and
+  `partners/` images. Keep it that way.
+- Legal policies are seeded from `worker/legal-policies.js` (INSERT OR IGNORE) and edited
+  in Admin → Legal Policies; seed wording changes must also be applied to live D1 rows.
+  Board-approval caveat stays; never invent registration/TPIN details.
+- Explicit staging only; respect other sessions' work; untracked screenshots are not yours.
