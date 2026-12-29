@@ -1,9 +1,9 @@
 // Kindline Care Foundation — Cloudflare Worker (D1 + R2 + Static Assets)
-// v1.6.0 Friends page (Donate renamed, /donate redirects) + Flutterwave & DPO Pay alongside Lenco in Admin Payment settings (per-gateway enable/Demo-Live, encrypted keys, hosted checkout, webhook/callback re-verification) 29 Dec 2026; v1.5.0 production Lenco self-serve (Admin Payment settings, MoMo collect/verify, webhook re-verification) + backup-exposure fix + hardening 29 Dec 2026; v1.4.3 viewport/media scaling sweep; v1.4.2 must-change temporary password on first sign-in 29 Dec 2026; v1.4.0 Legal Policies CMS + legal centre 29 Dec 2026; v1.3.0 admin account self-service; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
+// v1.6.1 logo/nav padding fix (nav horizontal padding restored, logo marks unrotated + aspect-locked) 29 Dec 2026; v1.6.0 Friends page (Donate renamed, /donate redirects) + Flutterwave & DPO Pay alongside Lenco in Admin Payment settings (per-gateway enable/Demo-Live, encrypted keys, hosted checkout, webhook/callback re-verification) 29 Dec 2026; v1.5.0 production Lenco self-serve (Admin Payment settings, MoMo collect/verify, webhook re-verification) + backup-exposure fix + hardening 29 Dec 2026; v1.4.3 viewport/media scaling sweep; v1.4.2 must-change temporary password on first sign-in 29 Dec 2026; v1.4.0 Legal Policies CMS + legal centre 29 Dec 2026; v1.3.0 admin account self-service; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
 import { scryptSync, randomBytes, createHmac, createHash, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { SEED_LEGAL_POLICIES, LEGAL_EFFECTIVE_DATE, slugProblem, renderPolicyBody } from './legal-policies.js';
 
-const VERSION = '1.6.0';
+const VERSION = '1.6.1';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const slugify = s => String(s||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80) || 'item';
 const now = () => new Date().toISOString();
@@ -550,10 +550,10 @@ a{color:var(--blud);text-decoration:none}a:hover{text-decoration:underline;text-
 .wrap{max-width:1200px;margin:0 auto;padding:0 24px}
 .rainbow{height:5px;background:linear-gradient(90deg,var(--mag) 0 25%,var(--org) 25% 50%,var(--grn) 50% 75%,var(--blu) 75% 100%)}
 header.site{position:sticky;top:0;z-index:100;background:rgba(251,246,238,.88);backdrop-filter:blur(14px) saturate(1.4);border-bottom:1px solid rgba(234,223,206,.9)}
-.nav{display:flex;align-items:center;gap:14px;padding:12px 0}
+.nav{display:flex;align-items:center;gap:14px;padding:12px 24px}
 .brand{display:flex;align-items:center;gap:12px;color:var(--ink);flex:none}
 .brand:hover{text-decoration:none}
-.brand img{height:50px;width:50px;object-fit:contain}
+.brand img{height:50px;width:50px;aspect-ratio:1;object-fit:contain;flex:none}
 .brand .wm{font-family:var(--serif);font-size:24px;line-height:1;color:var(--plum);letter-spacing:.01em}
 .brand .wm b{font-weight:400}
 .brand small{display:block;font-family:var(--sans);font-weight:800;color:var(--grnd);font-size:10.5px;letter-spacing:.34em;margin-top:4px}
@@ -634,7 +634,7 @@ h2.sec em{font-style:italic;color:var(--plum)}
 .vmCard h3{font-family:var(--serif);font-weight:400;font-size:28px;margin:0 0 14px}
 .vmCard .big{font-family:var(--serif);font-style:italic;font-size:24px;line-height:1.45;margin:0}
 .vmCard p{margin:0;font-size:17px}
-.vmCard .mark{position:absolute;right:-26px;bottom:-30px;width:150px;opacity:.14;pointer-events:none}
+.vmCard .mark{position:absolute;right:-26px;bottom:-30px;width:150px;height:150px;aspect-ratio:1;object-fit:contain;opacity:.14;pointer-events:none}
 .values{display:grid;grid-template-columns:repeat(auto-fit,minmax(196px,1fr));gap:18px;margin-top:26px}
 .val{background:#fff;border:1px solid var(--line);border-radius:20px;padding:26px 22px;text-align:left;transition:transform .18s ease,box-shadow .18s ease}
 .val:hover{transform:translateY(-4px);box-shadow:var(--shadow)}
@@ -651,7 +651,7 @@ h2.sec em{font-style:italic;color:var(--plum)}
 .cta{position:relative;overflow:hidden;background:linear-gradient(125deg,var(--plum),#4a1e46 70%);color:#fff;border-radius:32px;padding:60px;box-shadow:var(--shadow)}
 .cta h2{font-family:var(--serif);font-weight:400;margin:0 0 14px;font-size:clamp(32px,4vw,46px);line-height:1.12}
 .cta p{font-size:18.5px;color:#f3e2ee;max-width:620px;margin:0}
-.cta .mark{position:absolute;right:-40px;top:50%;transform:translateY(-50%) rotate(8deg);width:320px;opacity:.16;pointer-events:none}
+.cta .mark{position:absolute;right:-40px;top:50%;transform:translateY(-50%);width:320px;height:320px;aspect-ratio:1;object-fit:contain;opacity:.16;pointer-events:none}
 .row{display:flex;gap:14px;flex-wrap:wrap;margin-top:30px}
 .newsCard{max-width:640px;margin:52px auto 0;text-align:center;background:#fff;border:1px solid var(--line);border-radius:26px;padding:38px;box-shadow:0 12px 32px rgba(28,39,51,.06)}
 .newsCard h3{font-family:var(--serif);font-weight:400;font-size:28px;margin:0 0 8px}
@@ -678,7 +678,7 @@ footer.site::before{content:"";position:absolute;inset:0 0 auto;height:5px;backg
 footer.site a{color:#eef4fa}
 .fgrid{display:grid;grid-template-columns:1.6fr .85fr .85fr .95fr 1.25fr;gap:38px}
 .fbrand{display:flex;align-items:center;gap:14px;margin-bottom:18px}
-.fbrand img{height:56px;width:56px;object-fit:contain;background:#fff;border-radius:16px;padding:6px}
+.fbrand img{height:56px;width:56px;aspect-ratio:1;object-fit:contain;flex:none;background:#fff;border-radius:16px;padding:6px}
 .fbrand .wm{font-family:var(--serif);font-size:26px;color:#fff;line-height:1}
 .fbrand small{display:block;font-family:var(--sans);font-weight:800;color:#7fd6a8;font-size:10px;letter-spacing:.34em;margin-top:4px}
 footer.site h4{color:#fff;font-size:13px;letter-spacing:.16em;text-transform:uppercase;margin:4px 0 18px}
@@ -692,7 +692,7 @@ footer.site .flinks a:hover{color:#fff}
 .pagehead .inner{padding:64px 0 58px;max-width:860px}
 .pagehead h1{font-family:var(--serif);font-weight:400;font-size:clamp(38px,5vw,60px);margin:16px 0 14px;line-height:1.08;letter-spacing:-.01em}
 .pagehead .sub2{font-size:19.5px;color:var(--mut);margin:0;max-width:720px}
-.pagehead .mark{position:absolute;right:4%;top:50%;transform:translateY(-50%) rotate(10deg);width:230px;opacity:.13;pointer-events:none}
+.pagehead .mark{position:absolute;right:4%;top:50%;transform:translateY(-50%);width:230px;height:230px;aspect-ratio:1;object-fit:contain;opacity:.13;pointer-events:none}
 .crumbs{font-size:13.5px;font-weight:650;color:var(--mut);margin-bottom:6px}
 .crumbs a{color:var(--mut)}
 .prose p{margin:0 0 18px;font-size:17.5px;color:#2c3a48}
@@ -703,7 +703,7 @@ footer.site .flinks a:hover{color:#fff}
 .contactLine b{display:block;font-size:13px;letter-spacing:.1em;text-transform:uppercase;color:var(--mut)}
 .contactLine span{font-size:17.5px;font-weight:650}
 .emptyState{text-align:center;background:#fff;border:1.5px dashed #dccdb4;border-radius:26px;padding:56px 36px;max-width:760px;margin:0 auto}
-.emptyState img{width:92px;opacity:.9;margin-bottom:18px}
+.emptyState img{width:92px;height:92px;aspect-ratio:1;object-fit:contain;opacity:.9;margin-bottom:18px}
 .emptyState h2{margin-top:0}
 .detailHero{border-radius:28px;overflow:hidden;box-shadow:var(--shadow);margin-bottom:40px}
 .detailHero img{width:100%;aspect-ratio:16/9;object-fit:cover;object-position:50% 38%;display:block}
@@ -789,14 +789,14 @@ input,textarea,select{min-height:48px}
 .statGrid .stat b{font-size:38px}
 .loginWrap{min-height:100vh;min-height:100svh;display:grid;grid-template-columns:1.1fr .9fr}
 .loginBrand{background:linear-gradient(150deg,#241a2e,#4a1e46 75%);color:#fff;padding:64px;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:hidden}
-.loginBrand .mark{position:absolute;right:-70px;bottom:-70px;width:380px;opacity:.15;transform:rotate(10deg)}
+.loginBrand .mark{position:absolute;right:-70px;bottom:-70px;width:380px;height:380px;aspect-ratio:1;object-fit:contain;opacity:.15}
 .loginBrand h1{font-family:var(--serif);font-weight:400;font-size:clamp(38px,4.4vw,58px);line-height:1.08;margin:22px 0 16px}
 .loginBrand p{color:#eed9e8;font-size:18px;max-width:480px}
 .loginFormSide{display:grid;place-items:center;padding:40px 24px;background:var(--bg)}
 .loginCard{width:100%;max-width:440px}
 @media(max-width:1140px){nav.main a{padding:9px 6px;font-size:14px}.brand .wm{font-size:20px}.brand img{height:44px;width:44px}.btn.donate{padding:11px 18px;margin-left:4px}}
 @media(max-width:960px){
- nav.main{display:none}.btn.donate{margin-left:auto}.menuBtn{display:inline-flex;margin-left:10px}
+ nav.main{display:none}.btn.donate{margin-left:auto}.menuBtn{display:inline-flex;margin-left:auto}
  .drawer{display:block;position:absolute;left:16px;right:16px;top:calc(100% + 8px);background:#fff;border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow);padding:14px;opacity:0;transform:translateY(-8px);pointer-events:none;transition:opacity .2s ease,transform .2s ease}
  .drawer.open{opacity:1;transform:none;pointer-events:auto}
  .drawer a{display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-radius:14px;color:var(--ink);font-weight:650;font-size:17px}
@@ -807,7 +807,7 @@ input,textarea,select{min-height:48px}
  .pathways{grid-template-columns:1fr;margin-top:-30px}
  .split,.vm{grid-template-columns:1fr;gap:38px}
  .fgrid{grid-template-columns:1fr 1fr}
- section{padding:60px 0}.cta{padding:38px 28px}.cta .mark{width:200px;opacity:.1}
+ section{padding:60px 0}.cta{padding:38px 28px}.cta .mark{width:200px;height:200px;opacity:.1}
  .pagehead .mark{display:none}.pagehead .inner{padding:48px 0 44px}
  .adminShell{grid-template-columns:1fr}
  .adminSide{position:static;height:auto;padding:18px}
@@ -822,7 +822,7 @@ input,textarea,select{min-height:48px}
  .statGrid{grid-template-columns:1fr 1fr}
 }
 @media(max-width:560px){
- .wrap{padding:0 18px}.brand img{height:44px;width:44px}.brand .wm{font-size:20px}
+ .wrap{padding:0 18px}.nav{padding:12px 18px}.brand img{height:44px;width:44px}.brand .wm{font-size:20px}
  .btn.donate{padding:11px 18px;font-size:15px}
  .fgrid{grid-template-columns:1fr;gap:34px}
  .formCard{padding:26px 22px}.presets{grid-template-columns:repeat(3,1fr)}
@@ -882,8 +882,8 @@ picture{display:block}
  .brand img{height:40px;width:40px}
  .brand .wm{font-size:18px}
  .brand small{font-size:9px;letter-spacing:.26em}
- .btn.donate{display:none}
- .nav{gap:10px;padding:10px 0}
+ .btn.donate{display:none}.menuBtn{margin-left:auto}
+ .nav{gap:10px;padding:10px 16px}
  .hero h1{font-size:38px}
  .presets{grid-template-columns:repeat(3,1fr)}
 }

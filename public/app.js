@@ -1,4 +1,4 @@
-// Kindline Care Foundation — client app v1.6.0 (external so CSP script-src 'self')
+// Kindline Care Foundation — client app v1.6.1 (external so CSP script-src 'self')
 (function () {
   'use strict';
   document.documentElement.classList.add('js');
