@@ -1,9 +1,9 @@
 // Kindline Care Foundation — Cloudflare Worker (D1 + R2 + Static Assets)
-// v1.7.0 official blue brand (purple retired) + Admin Social Links (7 platforms, SVG icons header/footer/contact) 29 Dec 2026; v1.6.1 logo/nav padding fix (nav horizontal padding restored, logo marks unrotated + aspect-locked) 29 Dec 2026; v1.6.0 Friends page (Donate renamed, /donate redirects) + Flutterwave & DPO Pay alongside Lenco in Admin Payment settings (per-gateway enable/Demo-Live, encrypted keys, hosted checkout, webhook/callback re-verification) 29 Dec 2026; v1.5.0 production Lenco self-serve (Admin Payment settings, MoMo collect/verify, webhook re-verification) + backup-exposure fix + hardening 29 Dec 2026; v1.4.3 viewport/media scaling sweep; v1.4.2 must-change temporary password on first sign-in 29 Dec 2026; v1.4.0 Legal Policies CMS + legal centre 29 Dec 2026; v1.3.0 admin account self-service; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
+// v1.7.1 no social icons in header nav (footer/mobile menu/Contact kept) 29 Dec 2026; v1.7.0 official blue brand (purple retired) + Admin Social Links (7 platforms, SVG icons footer/mobile menu/contact) 29 Dec 2026; v1.6.1 logo/nav padding fix (nav horizontal padding restored, logo marks unrotated + aspect-locked) 29 Dec 2026; v1.6.0 Friends page (Donate renamed, /donate redirects) + Flutterwave & DPO Pay alongside Lenco in Admin Payment settings (per-gateway enable/Demo-Live, encrypted keys, hosted checkout, webhook/callback re-verification) 29 Dec 2026; v1.5.0 production Lenco self-serve (Admin Payment settings, MoMo collect/verify, webhook re-verification) + backup-exposure fix + hardening 29 Dec 2026; v1.4.3 viewport/media scaling sweep; v1.4.2 must-change temporary password on first sign-in 29 Dec 2026; v1.4.0 Legal Policies CMS + legal centre 29 Dec 2026; v1.3.0 admin account self-service; v1.2.0 platform standards, v1.1.0 UX, v1.0.0 rebuild. No plan gates: every feature unlocked.
 import { scryptSync, randomBytes, createHmac, createHash, timingSafeEqual, createCipheriv, createDecipheriv } from 'node:crypto';
 import { SEED_LEGAL_POLICIES, LEGAL_EFFECTIVE_DATE, slugProblem, renderPolicyBody } from './legal-policies.js';
 
-const VERSION = '1.7.0';
+const VERSION = '1.7.1';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const slugify = s => String(s||'').toLowerCase().trim().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,80) || 'item';
 const now = () => new Date().toISOString();
@@ -559,10 +559,6 @@ const socialsHtml = (s, cls='socials') => {
   const links = socialLinks(s);
   return links.length ? `<div class="${cls}">${links.map(l=>`<a href="${esc(l.url)}" rel="noopener" target="_blank" aria-label="Kindline Care Foundation on ${l.label}">${socialIcon(l.id)}<span>${l.label}</span></a>`).join('')}</div>` : '';
 };
-const headSocialsHtml = s => {
-  const links = socialLinks(s);
-  return links.length ? `<div class="headSocials">${links.map(l=>`<a href="${esc(l.url)}" rel="noopener" target="_blank" aria-label="Kindline Care Foundation on ${l.label}" title="${l.label}">${socialIcon(l.id)}</a>`).join('')}</div>` : '';
-};
 function socialUrlProblem(id, label, hosts, url){
   if (!url) return '';
   if (url.length > 300) return label + ' link is too long.';
@@ -748,11 +744,7 @@ footer.site .flinks a:hover{color:#fff}
 .socials{display:flex;gap:10px;margin-top:20px;flex-wrap:wrap}
 .socIc{width:19px;height:19px;flex:none}
 .socials a{gap:8px}
-.headSocials{display:flex;gap:4px;align-items:center}
-.headSocials a{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:999px;color:var(--brandd)}
-.headSocials a:hover{background:#e2eff9;text-decoration:none}
-@media(max-width:1180px){.headSocials{display:none}}
-.socials a{border:1px solid #33465c;border-radius:999px;padding:8px 16px;font-weight:650;font-size:14px}
+@media(max-width:1180px){.socials a{border:1px solid #33465c;border-radius:999px;padding:8px 16px;font-weight:650;font-size:14px}
 .socials a:hover{background:#1f2f42;text-decoration:none}
 .lightSocials a{border-color:var(--line);color:var(--brandd);background:#fff}
 .lightSocials a:hover{background:#e2eff9}
@@ -976,7 +968,7 @@ function layout(env, s, {title, desc, path='/', body, noindex=false}){
 <header class="site"><div class="rainbow"></div><div class="wrap nav">
 <a class="brand" href="/" aria-label="Kindline Care Foundation — home">${LOGO_IMG(50)}<span><span class="wm">Kindline <b>Care</b></span><small>FOUNDATION</small></span></a>
 <nav class="main" aria-label="Main">${navLinks}</nav>
-${headSocialsHtml(s)}<a class="btn donate" href="/friends">Friends</a>
+<a class="btn donate" href="/friends">Friends</a>
 <button class="menuBtn" type="button" aria-expanded="false" aria-controls="drawer" aria-label="Open menu">${icon('menu')}</button>
 <nav class="drawer" id="drawer" aria-label="Mobile">${navLinks}<a href="/friends">Friends ${icon('heart')}</a>${socialsHtml(s,'socials drawerSocials')}</nav>
 </div></header>
