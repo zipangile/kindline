@@ -9,7 +9,7 @@ for (const p of ['/','/about','/programmes','/programmes/wesap','/impact','/part
   const {r} = await get(p); ok('GET '+p, r.status===200, 'status '+r.status);
 }
 const home = await get('/');
-ok('home tagline', home.t.includes('Restoring Dignity'));
+ok('home tagline', home.t.includes('Restoring') && home.t.includes('Dignity') && home.t.includes('Opportunity'));
 ok('home programmes', home.t.includes('WESAP') && home.t.includes('Community Development'));
 ok('home no placeholder', !/PLACEHOLDER|example\.org|partnerships@kindlinecare/.test(home.t));
 ok('home no plan gate', !/GROWTH|PRO plan|premium feature/i.test(home.t));
@@ -20,7 +20,15 @@ ok('donate FNB block', donate.t.includes('63198221946'));
 const contact = await get('/contact');
 ok('contact service area', contact.t.includes('Chibombo District, Central Province') && contact.t.includes('Mtendere'));
 const health = await get('/api/health');
-ok('health v1.0.0', health.t.includes('"version":"1.0.0"'), health.t);
+ok('health v1.1.0', health.t.includes('"version":"1.1.0"'), health.t);
+
+for (const p of ['/about/','/programmes/','/programmes/wesap/','/impact/','/partners/','/news/','/news/welcome/','/get-involved/','/volunteer/','/donate/','/contact/','/privacy/','/terms/','/admin/login/']){
+  const {r} = await get(p); ok('GET slash '+p, r.status===200, 'status '+r.status);
+}
+ok('home ux shell', home.t.includes('logo-mark.png') && home.t.includes('Skip to content') && home.t.includes('menuBtn') && home.t.includes('pathways'));
+ok('home no duplicate lockup', !home.t.includes('FOUNDATION · ZAMBIA'));
+const about = await get('/about');
+ok('about aria-current', about.t.includes('aria-current="page"'));
 
 // forms
 const fd = obj => { const f=new FormData(); for(const [k,v] of Object.entries(obj)) f.set(k,v); return f; };
